@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BookOpen,
   Plus,
+  Menu,
   ChevronDown,
   ChevronLeft,
   Settings,
@@ -89,6 +90,7 @@ export default function App() {
   const [showAddCourseModal, setShowAddCourseModal] = useState(false);
   const [showAddColumnModal, setShowAddColumnModal] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [courseMenuOpenId, setCourseMenuOpenId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -210,6 +212,17 @@ export default function App() {
   const checkAuth = async () => {
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
+      // Enforce email confirmation: only allow access when user's email is confirmed
+      const user = session.user as any;
+      const confirmed = user.email_confirmed_at || user.confirmed_at;
+      if (!confirmed) {
+        // sign out the unconfirmed session and require email confirmation
+        await supabase.auth.signOut();
+        setAuthError('Please confirm your email before signing in.');
+        setState(prev => ({ ...prev, loading: false }));
+        return;
+      }
+
       setState(prev => ({
         ...prev,
         user: { email: session.user.email || '', id: session.user.id },
@@ -242,12 +255,9 @@ export default function App() {
         setAuthError(error.message);
         setState(prev => ({ ...prev, loading: false }));
       } else if (data.user) {
-        setState(prev => ({
-          ...prev,
-          user: { email: data.user.email || '', id: data.user.id },
-          view: 'dashboard',
-        }));
-        await loadCourses(data.user.id);
+        // Do NOT automatically treat unconfirmed signup as logged-in. Require email confirmation.
+        setState(prev => ({ ...prev, loading: false }));
+        showToast('Confirmation email sent. Please confirm your email before signing in.');
         setSignupForm({ email: '', password: '', confirmPassword: '' });
       }
     } else {
@@ -260,6 +270,16 @@ export default function App() {
         setAuthError(error.message);
         setState(prev => ({ ...prev, loading: false }));
       } else if (data.session?.user) {
+        const user = data.session.user as any;
+        const confirmed = user.email_confirmed_at || user.confirmed_at;
+        if (!confirmed) {
+          // Immediately sign out and show message
+          await supabase.auth.signOut();
+          setAuthError('Please confirm your email before signing in.');
+          setState(prev => ({ ...prev, loading: false }));
+          return;
+        }
+
         setState(prev => ({
           ...prev,
           user: { email: data.session.user.email || '', id: data.session.user.id },
@@ -1114,7 +1134,7 @@ export default function App() {
           {/* Header */}
           <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-              <div className="flex items-center justify-between h-16">
+              <div className="flex items-center justify-between py-3 sm:h-16 sm:py-0">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center">
                     <BookOpen className="w-5 h-5 text-white" />
@@ -1128,21 +1148,21 @@ export default function App() {
                 <div className="flex items-center gap-4">
                   <button
                     onClick={() => setShowAddCourseModal(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm shadow-sm"
+                    className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm shadow-sm"
                   >
                     <Plus className="w-4 h-4" />
-                    Add New Course
+                    <span className="hidden sm:inline">Add New Course</span>
                   </button>
 
                   <div className="relative">
                     <button
                       onClick={() => setShowProfileMenu(!showProfileMenu)}
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 transition-colors"
+                      className="flex items-center gap-2 px-2 sm:px-3 py-2 rounded-lg hover:bg-slate-100 transition-colors"
                     >
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-slate-600 to-slate-800 flex items-center justify-center">
                         <User className="w-4 h-4 text-white" />
                       </div>
-                      <ChevronDown className="w-4 h-4 text-slate-600" />
+                      <ChevronDown className="w-4 h-4 text-slate-600 hidden sm:block" />
                     </button>
 
                     {showProfileMenu && (
@@ -1270,7 +1290,7 @@ export default function App() {
       {state.view === 'gradebook' && state.selectedCourse && (
         <div className="flex h-screen bg-slate-50">
           {/* Left Sidebar */}
-          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
+          <div className={`bg-white border-r border-slate-200 flex-shrink-0 transition-all duration-300 ${sidebarCollapsed ? 'sm:w-16' : 'sm:w-64'} hidden sm:flex flex-col`}>
             <div className="p-4 border-b border-slate-200">
               <button
                 onClick={navigateToDashboard}
@@ -1346,24 +1366,89 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  {/* Import functionality removed */}
                   <button
-                    onClick={() => setShowAddStudentModal(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
+                    onClick={() => setMobileMenuOpen(true)}
+                    className="sm:hidden p-2 rounded-md hover:bg-slate-100"
+                    aria-label="Open menu"
                   >
-                    <User className="w-4 h-4" />
-                    Add Student
+                    <Menu className="w-5 h-5 text-slate-700" />
                   </button>
-                  <button
-                    onClick={() => setShowAddColumnModal(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm whitespace-nowrap"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Add Column
-                  </button>
+
+                  <div className="hidden sm:flex items-center gap-2">
+                    <button
+                      onClick={() => setShowAddStudentModal(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
+                    >
+                      <User className="w-4 h-4" />
+                      Add Student
+                    </button>
+                    <button
+                      onClick={() => setShowAddColumnModal(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add Column
+                    </button>
+                  </div>
+
+                  <div className="flex sm:hidden items-center gap-2">
+                    <button
+                      onClick={() => setShowAddStudentModal(true)}
+                      title="Add student"
+                      className="p-2 rounded-md bg-white border border-slate-200"
+                    >
+                      <User className="w-4 h-4 text-slate-700" />
+                    </button>
+                    <button
+                      onClick={() => setShowAddColumnModal(true)}
+                      title="Add column"
+                      className="p-2 rounded-md bg-slate-900 text-white"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
+
+                {mobileMenuOpen && (
+                  <div className="fixed inset-0 z-50 sm:hidden">
+                    <div className="absolute inset-0 bg-black/30" onClick={() => setMobileMenuOpen(false)} />
+                    <div className="absolute left-0 top-0 bottom-0 w-64 bg-white border-r border-slate-200 p-4">
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center">
+                            <BookOpen className="w-4 h-4 text-white" />
+                          </div>
+                          <div className="text-sm font-medium">Menu</div>
+                        </div>
+                        <button onClick={() => setMobileMenuOpen(false)} className="p-2 rounded-md hover:bg-slate-100">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <nav className="space-y-2">
+                        <button onClick={() => { setState(prev => ({ ...prev, view: 'gradebook' })); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Gradebook</button>
+                        <button onClick={() => { navigateToSettings(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Settings</button>
+                        <button onClick={() => { navigateToAnalytics(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Analytics</button>
+                      </nav>
+                    </div>
+                  </div>
+                )}
               </div>
             </header>
+
+            {/* Mobile Top Nav (visible on small screens) */}
+            <div className="sm:hidden bg-white border-b border-slate-200 px-4 py-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 overflow-auto">
+                  <button onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))} className={`px-3 py-2 rounded-lg ${state.view === 'gradebook' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Gradebook</button>
+                  <button onClick={navigateToSettings} className={`px-3 py-2 rounded-lg ${state.view === 'settings' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Settings</button>
+                  <button onClick={navigateToAnalytics} className={`px-3 py-2 rounded-lg ${state.view === 'analytics' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Analytics</button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setShowAddStudentModal(true)} className="p-2 rounded-md bg-white border border-slate-200" title="Add student"><User className="w-4 h-4"/></button>
+                  <button onClick={() => setShowAddColumnModal(true)} className="p-2 rounded-md bg-slate-900 text-white" title="Add column"><Plus className="w-4 h-4"/></button>
+                </div>
+              </div>
+            </div>
 
             {/* Gradebook Content Area */}
             <div className="flex-1 flex min-w-0 overflow-hidden">
@@ -1387,7 +1472,7 @@ export default function App() {
                         className="sticky top-0 z-10 bg-slate-100 border-b-2 border-slate-200"
                         style={{ display: 'grid', gridTemplateColumns }}
                       >
-                        <div className="px-4 py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200">
+                        <div className="px-3 py-2 sm:px-4 sm:py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200 sticky left-0 z-20">
                           Student Name
                         </div>
 
@@ -1421,11 +1506,11 @@ export default function App() {
 
                       {/* Column Header Row with Max Marks (grid-aligned) */}
                       <div className="sticky top-[52px] z-10 bg-white border-b-2 border-slate-200" style={{ display: 'grid', gridTemplateColumns }}>
-                        <div className="px-4 py-2 border-r border-slate-200 text-xs text-slate-600 text-center" />
+                        <div className="px-2 py-1 sm:px-4 sm:py-2 border-r border-slate-200 text-xs text-slate-600 text-center" />
                         {orderedColumns.map(col => (
                           <div
                             key={col.id}
-                            className="px-2 py-2 border-r border-slate-200 text-center relative flex items-center justify-center"
+                            className="px-2 py-1 sm:px-2 sm:py-2 border-r border-slate-200 text-center relative flex items-center justify-center text-xs sm:text-sm"
                           >
                             <div className="flex items-center justify-center gap-1">
                               <div className="text-xs font-medium text-slate-900 mb-0.5 truncate">{col.name}</div>
@@ -1479,7 +1564,7 @@ export default function App() {
                           className="border-b border-slate-200 hover:bg-slate-50 transition-colors"
                           style={{ display: 'grid', gridTemplateColumns }}
                         >
-                          <div className="px-4 py-3 border-r border-slate-200 text-sm flex items-center justify-between">
+                          <div className="px-3 py-2 sm:px-4 sm:py-3 border-r border-slate-200 text-sm flex items-center justify-between sticky left-0 z-10 bg-white">
                             <span className="font-medium text-slate-900 truncate">{student.name}</span>
                             <button
                               onClick={() => handleDeleteStudent(student)}
@@ -1493,7 +1578,7 @@ export default function App() {
                           {orderedColumns.map(col => (
                             <div
                               key={col.id}
-                              className="border-r border-slate-200 flex items-center justify-center min-h-[50px]"
+                              className="border-r border-slate-200 flex items-center justify-center min-h-[50px] px-2 py-1 sm:px-2 sm:py-2 text-sm"
                             >
                               {editingCell === `${student.id}-${col.id}` ? (
                                 <input
@@ -1530,12 +1615,12 @@ export default function App() {
                             </div>
                           ))}
 
-                          <div className="border-r border-slate-200 flex items-center justify-center min-h-[50px]">
+                          <div className="border-r border-slate-200 flex items-center justify-center min-h-[50px] px-2 py-1 text-sm">
                             <span className="font-semibold text-slate-700 text-sm">
                               {calculateRawTotal(student.id)}
                             </span>
                           </div>
-                          <div className="flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                          <div className="flex items-center justify-center bg-emerald-50 min-h-[50px] px-2 py-1">
                             <span className="font-semibold text-emerald-700 text-sm">
                               {calculateAdjustedTotal(student.id)}
                             </span>
