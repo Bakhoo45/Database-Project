@@ -103,6 +103,32 @@ export default function App() {
     Attendance: 10,
     'Class Activity': 10,
   });
+  const [categoryWeightInputs, setCategoryWeightInputs] = useState<Record<GradeCategory, string>>(() =>
+    ALL_GRADE_CATEGORIES.reduce((acc, c) => ({ ...acc, [c]: String(({
+      Assignment: 20,
+      Quiz: 20,
+      Project: 20,
+      Mid: 10,
+      Final: 10,
+      Attendance: 10,
+      'Class Activity': 10,
+    } as Record<GradeCategory, number>)[c] ?? 0) }), {} as Record<GradeCategory, string>)
+  );
+
+  useEffect(() => {
+    // Keep the text inputs in sync when numeric weights change
+    setCategoryWeightInputs(
+      ALL_GRADE_CATEGORIES.reduce((acc, c) => ({ ...acc, [c]: String(categoryWeights[c] ?? 0) }), {} as Record<GradeCategory, string>)
+    );
+  }, [categoryWeights]);
+
+  useEffect(() => {
+    // Load saved settings from the selected course if present
+    if (state.selectedCourse && (state.selectedCourse as any).settings?.categoryWeights) {
+      const saved: Partial<Record<GradeCategory, number>> = (state.selectedCourse as any).settings.categoryWeights;
+      setCategoryWeights(prev => ({ ...prev, ...(saved as Record<GradeCategory, number>) }));
+    }
+  }, [state.selectedCourse]);
   
 
   const [newCourseName, setNewCourseName] = useState('');
@@ -1661,13 +1687,17 @@ export default function App() {
                             type="number"
                             min={0}
                             max={100}
-                            value={categoryWeights[category]}
+                            value={categoryWeightInputs[category]}
                             onChange={e =>
-                              setCategoryWeights(prev => ({
-                                ...prev,
-                                [category]: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                              }))
+                              setCategoryWeightInputs(prev => ({ ...prev, [category]: e.target.value }))
                             }
+                            onBlur={() => {
+                              const str = categoryWeightInputs[category] ?? '';
+                              const parsed = Number(str);
+                              const value = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0;
+                              setCategoryWeights(prev => ({ ...prev, [category]: value }));
+                              setCategoryWeightInputs(prev => ({ ...prev, [category]: String(value) }));
+                            }}
                             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900 text-sm bg-white"
                           />
                         </div>
@@ -1683,6 +1713,25 @@ export default function App() {
                         {categoryWeightTotal === 100
                           ? 'Weights are balanced at 100%.'
                           : 'Adjust the values so they add up to 100%.'}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <button
+                          onClick={async () => {
+                            if (!state.selectedCourse) return;
+                            setState(prev => ({ ...prev, loading: true }));
+                            const settings = { categoryWeights };
+                            const { error } = await supabase.from('courses').update({ settings }).eq('id', state.selectedCourse.id);
+                            setState(prev => ({ ...prev, loading: false }));
+                            if (error) {
+                              setActionError(error.message);
+                            } else {
+                              showToast('Settings saved');
+                            }
+                          }}
+                          className="px-3 py-2 bg-slate-800 text-white rounded-lg text-sm"
+                        >
+                          Save
+                        </button>
                       </div>
                     </div>
                   </div>
