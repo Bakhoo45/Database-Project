@@ -767,43 +767,43 @@ export default function App() {
       )}
 
       {state.view === 'gradebook' && state.selectedCourse && (
-        <div className="flex h-screen">
+        <div className="flex h-screen bg-slate-50">
           {/* Left Sidebar */}
-          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300`}>
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
             <div className="p-4 border-b border-slate-200">
               <button
                 onClick={navigateToDashboard}
                 className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors w-full"
               >
                 <ChevronLeft className="w-5 h-5" />
-                {!sidebarCollapsed && <span className="font-medium">Dashboard</span>}
+                {!sidebarCollapsed && <span className="font-medium text-sm">Dashboard</span>}
               </button>
             </div>
 
-            <nav className="flex-1 p-2">
+            <nav className="flex-1 p-2 space-y-1">
               <button
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-slate-100 text-slate-900`}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-slate-100 text-slate-900 hover:bg-slate-200 transition-colors`}
               >
-                <BookOpen className="w-5 h-5" />
-                {!sidebarCollapsed && <span className="font-medium">Gradebook</span>}
+                <BookOpen className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Gradebook</span>}
               </button>
               <button
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors mt-1"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
               >
-                <Settings className="w-5 h-5" />
-                {!sidebarCollapsed && <span className="font-medium">Settings</span>}
+                <Settings className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
               </button>
               <button
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors mt-1"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
               >
-                <BarChart3 className="w-5 h-5" />
-                {!sidebarCollapsed && <span className="font-medium">Analytics</span>}
+                <BarChart3 className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Analytics</span>}
               </button>
             </nav>
 
             <button
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="p-4 border-t border-slate-200 text-slate-600 hover:text-slate-900 transition-colors"
+              className="p-4 border-t border-slate-200 text-slate-600 hover:text-slate-900 transition-colors flex justify-center"
             >
               {sidebarCollapsed ? (
                 <ChevronDown className="w-5 h-5 rotate-[-90deg]" />
@@ -813,10 +813,10 @@ export default function App() {
             </button>
           </div>
 
-          {/* Main Content */}
-          <div className="flex-1 flex flex-col overflow-hidden">
+          {/* Main Content Area */}
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
             {/* Top Bar */}
-            <header className="bg-white border-b border-slate-200 px-6 py-4">
+            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
@@ -824,160 +824,162 @@ export default function App() {
                       Dashboard
                     </button>
                     <span>/</span>
-                    <span className="text-slate-900">{state.selectedCourse.name}</span>
+                    <span className="text-slate-900 font-medium truncate">{state.selectedCourse.name}</span>
                   </div>
-                  <h1 className="text-xl font-semibold text-slate-900">{state.selectedCourse.name}</h1>
+                  <h1 className="text-xl font-semibold text-slate-900 truncate">{state.selectedCourse.name}</h1>
                 </div>
 
                 <button
                   onClick={() => setShowAddColumnModal(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm whitespace-nowrap flex-shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  Add New Column
+                  Add Column
                 </button>
               </div>
             </header>
 
-            {/* Gradebook Content */}
-            <div className="flex-1 flex overflow-hidden">
+            {/* Gradebook Content Area */}
+            <div className="flex-1 flex min-w-0 overflow-hidden">
               {/* Table Container */}
-              <div className="flex-1 overflow-auto bg-white">
+              <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white">
                 {state.loading ? (
                   <div className="flex items-center justify-center h-full">
                     <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
                   </div>
                 ) : (
-                  <div className="min-w-max">
-                    {/* Category Header Row */}
-                    <div className="sticky top-0 z-10 flex bg-slate-100 border-b-2 border-slate-200">
-                      <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200">
-                        Student Name
-                      </div>
-                      {categoryOrder.map(category => {
-                        const cols = groupedColumns[category] || [];
-                        if (cols.length === 0) return null;
-                        return (
-                          <div
-                            key={category}
-                            className="flex px-3 py-3 border-r border-slate-200 font-semibold text-slate-700 gap-px"
-                          >
-                            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200">
-                              {CATEGORY_ICONS[category as GradeCategory]}
-                              <span className="text-sm">{category}</span>
-                              <span className="text-xs text-slate-500">({cols.length})</span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      <div className="w-44 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-slate-200 text-center">
-                        Raw Total (100)
-                      </div>
-                      <div className="w-44 flex-shrink-0 px-4 py-3 font-semibold text-slate-600 bg-emerald-50 text-center">
-                        Adjusted Total (100)
-                      </div>
-                    </div>
-
-                    {/* Column Header Row with Max Marks */}
-                    <div className="sticky top-[52px] z-10 flex bg-white border-b-2 border-slate-200">
-                      <div className="w-52 flex-shrink-0 px-4 py-2 border-r border-slate-200 text-sm text-slate-600 text-center">
-                        <span className="text-slate-400">Click to edit</span>
-                      </div>
-                      {state.gradeColumns.map(col => (
-                        <div
-                          key={col.id}
-                          className="w-28 flex-shrink-0 px-2 py-2 border-r border-slate-200 text-center"
-                        >
-                          <div className="text-sm font-medium text-slate-900 mb-0.5">{col.name}</div>
-                          <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${CATEGORY_COLORS[col.category]}`}>
-                            Max: {col.max_marks}
-                          </div>
+                  <div className="flex-1 overflow-auto">
+                    <div className="min-w-max">
+                      {/* Category Header Row */}
+                      <div className="sticky top-0 z-10 flex bg-slate-100 border-b-2 border-slate-200">
+                        <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200">
+                          Student Name
                         </div>
-                      ))}
-                      <div className="w-44 flex-shrink-0 px-4 py-3 border-r border-slate-200 text-xs text-slate-500 text-center">
-                        Weighted Total
+                        {categoryOrder.map(category => {
+                          const cols = groupedColumns[category] || [];
+                          if (cols.length === 0) return null;
+                          return (
+                            <div
+                              key={category}
+                              className="flex px-3 py-3 border-r border-slate-200 font-semibold text-slate-700 gap-px items-center"
+                            >
+                              <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 whitespace-nowrap">
+                                {CATEGORY_ICONS[category as GradeCategory]}
+                                <span className="text-sm">{category}</span>
+                                <span className="text-xs text-slate-500">({cols.length})</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <div className="w-40 flex-shrink-0 px-3 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
+                          Raw (100)
+                        </div>
+                        <div className="w-40 flex-shrink-0 px-3 py-3 font-semibold text-slate-600 bg-emerald-50 text-center whitespace-nowrap text-sm">
+                          Adjusted (100)
+                        </div>
                       </div>
-                      <div className="w-44 flex-shrink-0 px-4 py-3 text-xs text-emerald-600 text-center">
-                        After Curve
-                      </div>
-                    </div>
 
-                    {/* Student Rows */}
-                    {state.students.map((student, rowIndex) => (
-                      <div
-                        key={student.id}
-                        className={`flex border-b border-slate-200 hover:bg-slate-50 transition-colors`}
-                      >
-                        <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-medium text-slate-900">
-                          {student.name}
+                      {/* Column Header Row with Max Marks */}
+                      <div className="sticky top-[52px] z-10 flex bg-white border-b-2 border-slate-200">
+                        <div className="w-52 flex-shrink-0 px-4 py-2 border-r border-slate-200 text-xs text-slate-600 text-center">
+                          <span className="text-slate-400">Click to edit</span>
                         </div>
                         {state.gradeColumns.map(col => (
                           <div
                             key={col.id}
-                            className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center"
+                            className="w-28 flex-shrink-0 px-2 py-2 border-r border-slate-200 text-center"
                           >
-                            {editingCell === `${student.id}-${col.id}` ? (
-                              <input
-                                type="number"
-                                value={editValue}
-                                onChange={e => setEditValue(e.target.value)}
-                                onBlur={() => handleEditGrade(student.id, col.id, parseFloat(editValue) || 0)}
-                                onKeyDown={e => {
-                                  if (e.key === 'Enter') {
-                                    handleEditGrade(student.id, col.id, parseFloat(editValue) || 0);
-                                  } else if (e.key === 'Escape') {
-                                    setEditingCell(null);
-                                  }
-                                }}
-                                className="w-16 px-2 py-1 text-center border-2 border-slate-400 rounded focus:outline-none focus:border-slate-600"
-                                autoFocus
-                              />
-                            ) : (
-                              <button
-                                onClick={() => {
-                                  setEditingCell(`${student.id}-${col.id}`);
-                                  setEditValue(getGradeForCell(student.id, col.id).toString());
-                                }}
-                                className="w-full h-full flex items-center justify-center gap-1 group"
-                              >
-                                <span className="text-slate-900 font-medium">
-                                  {getGradeForCell(student.id, col.id)}
-                                </span>
-                                <Edit3 className="w-3 h-3 text-slate-300 group-hover:text-slate-500 transition-colors" />
-                              </button>
-                            )}
+                            <div className="text-xs font-medium text-slate-900 mb-0.5 truncate">{col.name}</div>
+                            <div className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs font-medium border ${CATEGORY_COLORS[col.category]}`}>
+                              Max: {col.max_marks}
+                            </div>
                           </div>
                         ))}
-                        <div className="w-44 flex-shrink-0 border-r border-slate-200 flex items-center justify-center">
-                          <span className="font-semibold text-slate-700">
-                            {calculateRawTotal(student.id)}
-                          </span>
+                        <div className="w-40 flex-shrink-0 px-3 py-3 border-r border-slate-200 text-xs text-slate-500 text-center whitespace-nowrap">
+                          Weighted
                         </div>
-                        <div className="w-44 flex-shrink-0 flex items-center justify-center bg-emerald-50">
-                          <span className="font-semibold text-emerald-700">
-                            {calculateAdjustedTotal(student.id)}
-                          </span>
+                        <div className="w-40 flex-shrink-0 px-3 py-3 text-xs text-emerald-600 text-center whitespace-nowrap">
+                          After Curve
                         </div>
                       </div>
-                    ))}
+
+                      {/* Student Rows */}
+                      {state.students.map((student) => (
+                        <div
+                          key={student.id}
+                          className={`flex border-b border-slate-200 hover:bg-slate-50 transition-colors`}
+                        >
+                          <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-medium text-slate-900 text-sm">
+                            {student.name}
+                          </div>
+                          {state.gradeColumns.map(col => (
+                            <div
+                              key={col.id}
+                              className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
+                            >
+                              {editingCell === `${student.id}-${col.id}` ? (
+                                <input
+                                  type="number"
+                                  value={editValue}
+                                  onChange={e => setEditValue(e.target.value)}
+                                  onBlur={() => handleEditGrade(student.id, col.id, parseFloat(editValue) || 0)}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') {
+                                      handleEditGrade(student.id, col.id, parseFloat(editValue) || 0);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingCell(null);
+                                    }
+                                  }}
+                                  className="w-14 px-2 py-1 text-center border-2 border-slate-400 rounded focus:outline-none focus:border-slate-600 text-sm"
+                                  autoFocus
+                                />
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setEditingCell(`${student.id}-${col.id}`);
+                                    setEditValue(getGradeForCell(student.id, col.id).toString());
+                                  }}
+                                  className="w-full h-full flex items-center justify-center gap-1 group hover:bg-slate-100 transition-colors"
+                                >
+                                  <span className="text-slate-900 font-medium text-sm">
+                                    {getGradeForCell(student.id, col.id)}
+                                  </span>
+                                  <Edit3 className="w-3 h-3 text-slate-300 group-hover:text-slate-500 transition-colors" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                          <div className="w-40 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]">
+                            <span className="font-semibold text-slate-700 text-sm">
+                              {calculateRawTotal(student.id)}
+                            </span>
+                          </div>
+                          <div className="w-40 flex-shrink-0 flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                            <span className="font-semibold text-emerald-700 text-sm">
+                              {calculateAdjustedTotal(student.id)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
 
               {/* Right Sidebar - Bell Curve Adjustment */}
-              <div className="w-80 bg-white border-l border-slate-200 flex flex-col">
-                <div className="p-5 border-b border-slate-200">
+              <div className="w-80 bg-white border-l border-slate-200 flex flex-col flex-shrink-0 overflow-hidden">
+                <div className="p-5 border-b border-slate-200 flex-shrink-0">
                   <div className="flex items-center gap-2 mb-3">
-                    <TrendingUp className="w-5 h-5 text-slate-600" />
-                    <h2 className="text-base font-semibold text-slate-900">Bell Curve Adjustment</h2>
+                    <TrendingUp className="w-5 h-5 text-slate-600 flex-shrink-0" />
+                    <h2 className="text-base font-semibold text-slate-900">Bell Curve</h2>
                   </div>
 
                   <div className="space-y-4">
                     <label className="flex items-center justify-between">
-                      <span className="text-sm text-slate-700">Auto Curve Scaling</span>
+                      <span className="text-sm text-slate-700">Auto Scaling</span>
                       <button
                         onClick={() => setState(prev => ({ ...prev, bellCurveEnabled: !prev.bellCurveEnabled }))}
-                        className={`relative w-11 h-6 rounded-full transition-colors ${
+                        className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${
                           state.bellCurveEnabled ? 'bg-emerald-500' : 'bg-slate-300'
                         }`}
                       >
@@ -993,48 +995,48 @@ export default function App() {
 
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                        Target Class Mean
+                        Target Mean
                       </label>
                       <input
                         type="number"
                         value={state.targetMean}
                         onChange={e => setState(prev => ({ ...prev, targetMean: parseInt(e.target.value) || 75 }))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900 text-sm"
                       />
                     </div>
 
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                        Target Standard Deviation
+                        Target Std Dev
                       </label>
                       <input
                         type="number"
                         value={state.targetStdDev}
                         onChange={e => setState(prev => ({ ...prev, targetStdDev: parseInt(e.target.value) || 12 }))}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900 text-sm"
                       />
                     </div>
 
                     <button
                       onClick={applyBellCurve}
                       disabled={state.loading}
-                      className="w-full py-3 bg-gradient-to-r from-slate-800 to-slate-900 text-white font-semibold rounded-lg hover:from-slate-900 hover:to-slate-950 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                      className="w-full py-2.5 bg-gradient-to-r from-slate-800 to-slate-900 text-white font-semibold rounded-lg hover:from-slate-900 hover:to-slate-950 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm"
                     >
                       {state.loading ? (
-                        <Loader2 className="w-5 h-5 animate-spin" />
+                        <Loader2 className="w-4 h-4 animate-spin" />
                       ) : (
-                        <TrendingUp className="w-5 h-5" />
+                        <TrendingUp className="w-4 h-4" />
                       )}
-                      Apply Bell Curve Logic
+                      Apply Curve
                     </button>
                   </div>
                 </div>
 
                 {/* Grade Distribution Chart */}
-                <div className="flex-1 p-5 overflow-auto">
-                  <h3 className="text-sm font-semibold text-slate-900 mb-4">Grade Distribution</h3>
+                <div className="flex-1 p-5 overflow-auto flex flex-col">
+                  <h3 className="text-sm font-semibold text-slate-900 mb-3">Distribution</h3>
 
-                  <div className="h-64 flex items-end justify-center gap-2 bg-slate-50 rounded-lg p-4">
+                  <div className="h-40 flex items-end justify-center gap-1.5 bg-slate-50 rounded-lg p-3 mb-4">
                     {Object.entries(getGradeDistribution()).map(([grade, count]) => {
                       const maxCount = Math.max(...Object.values(getGradeDistribution()));
                       const height = maxCount > 0 ? Math.max((count / maxCount) * 100, 5) : 5;
@@ -1047,9 +1049,9 @@ export default function App() {
                       };
 
                       return (
-                        <div key={grade} className="flex flex-col items-center gap-1">
+                        <div key={grade} className="flex flex-col items-center gap-1 flex-1">
                           <div
-                            className={`w-8 rounded-t-md bg-gradient-to-t ${colors[grade]} transition-all duration-300`}
+                            className={`w-full rounded-t-md bg-gradient-to-t ${colors[grade]} transition-all duration-300`}
                             style={{ height: `${height}%` }}
                           />
                           <span className="text-xs font-bold text-slate-700">{grade}</span>
@@ -1059,9 +1061,9 @@ export default function App() {
                     })}
                   </div>
 
-                  <div className="mt-4 space-y-2">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-slate-600">Class Average</span>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600">Avg</span>
                       <span className="font-semibold text-slate-900">
                         {state.students.length > 0
                           ? Math.round(
@@ -1072,14 +1074,14 @@ export default function App() {
                         %
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-slate-600">Highest Score</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600">High</span>
                       <span className="font-semibold text-emerald-600">
                         {Math.max(...state.students.map(s => calculateAdjustedTotal(s.id)))}%
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-slate-600">Lowest Score</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600">Low</span>
                       <span className="font-semibold text-rose-600">
                         {state.students.length > 0
                           ? Math.min(...state.students.map(s => calculateAdjustedTotal(s.id)))
