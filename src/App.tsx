@@ -5,7 +5,6 @@ import {
   Upload,
   ChevronDown,
   ChevronLeft,
-  LayoutDashboard,
   Settings,
   BarChart3,
   Users,
@@ -17,7 +16,6 @@ import {
   X,
   Loader2,
   Edit3,
-  Save,
   TrendingUp,
   Mail,
   Lock,
@@ -27,7 +25,7 @@ import { supabase, type Course, type Student, type GradeColumn, type Grade } fro
 type GradeCategory = 'Assignment' | 'Quiz' | 'Project' | 'Attendance' | 'Class Activity';
 
 type AppState = {
-  view: 'dashboard' | 'gradebook' | 'login';
+  view: 'dashboard' | 'gradebook' | 'analytics' | 'login';
   selectedCourse: Course | null;
   courses: Course[];
   students: Student[];
@@ -91,12 +89,26 @@ export default function App() {
   });
   const [newStudent, setNewStudent] = useState({ name: '', email: '' });
   const [importError, setImportError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [successToast, setSuccessToast] = useState('');
+  const toastTimeoutRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [signupForm, setSignupForm] = useState({ email: '', password: '', confirmPassword: '' });
   const [isSignup, setIsSignup] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [newColumnMaxMarks, setNewColumnMaxMarks] = useState('20');
+
+  const showToast = (message: string) => {
+    setSuccessToast(message);
+    if (toastTimeoutRef.current) {
+      window.clearTimeout(toastTimeoutRef.current);
+    }
+    toastTimeoutRef.current = window.setTimeout(() => {
+      setSuccessToast('');
+    }, 2400);
+  };
 
   useEffect(() => {
     checkAuth();
@@ -167,11 +179,16 @@ export default function App() {
   };
 
   const loadCourses = async (userId: string) => {
-    const { data: courses } = await supabase
+    setActionError('');
+    const { data: courses, error } = await supabase
       .from('courses')
       .select('*')
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
+
+    if (error) {
+      setActionError(error.message);
+    }
 
     setState(prev => ({ ...prev, courses: courses || [], loading: false }));
   };
@@ -255,25 +272,31 @@ export default function App() {
   };
 
   const loadGradebookData = async (courseId: string) => {
+    setActionError('');
     setState(prev => ({ ...prev, loading: true }));
 
-    const { data: students } = await supabase
+    const { data: students, error: studentsError } = await supabase
       .from('students')
       .select('*')
       .eq('course_id', courseId)
       .order('name');
 
-    const { data: columns } = await supabase
+    const { data: columns, error: columnsError } = await supabase
       .from('grade_columns')
       .select('*')
       .eq('course_id', courseId)
       .order('order_index');
 
-    const { data: grades } = await supabase
+    const { data: grades, error: gradesError } = await supabase
       .from('grades')
       .select('*')
       .in('student_id', students?.map(s => s.id) || [])
       .in('column_id', columns?.map(c => c.id) || []);
+
+    const loadError = studentsError || columnsError || gradesError;
+    if (loadError) {
+      setActionError(loadError.message);
+    }
 
     setState(prev => ({
       ...prev,
@@ -312,6 +335,10 @@ export default function App() {
   };
 
   const applyBellCurve = async () => {
+    if (state.students.length === 0) {
+      setActionError('Add students before applying the bell curve.');
+      return;
+    }
     setState(prev => ({ ...prev, loading: true }));
 
     // Simulate server processing
@@ -354,9 +381,17 @@ export default function App() {
   };
 
   const handleAddCourse = async () => {
-    if (!newCourseName.trim() || !state.user) return;
+    setActionError('');
+    if (!state.user) {
+      setActionError('You must be signed in to create a course.');
+      return;
+    }
+    if (!newCourseName.trim()) {
+      setActionError('Course name is required.');
+      return;
+    }
 
-    const { data: course } = await supabase
+    const { data: course, error } = await supabase
       .from('courses')
       .insert({
         name: newCourseName,
@@ -366,29 +401,53 @@ export default function App() {
       .select()
       .single();
 
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+
     if (course) {
       setState(prev => ({ ...prev, courses: [...prev.courses, course] }));
       setShowAddCourseModal(false);
       setNewCourseName('');
+      showToast('Course created.');
     }
   };
 
   const handleAddColumn = async () => {
-    if (!state.selectedCourse || !newColumn.name.trim()) return;
+    setActionError('');
+    if (!state.selectedCourse) {
+      setActionError('Select a course before adding columns.');
+      return;
+    }
+    if (!newColumn.name.trim()) {
+      setActionError('Column name is required.');
+      return;
+    }
+    const parsedMaxMarks = Number(newColumnMaxMarks);
+    if (!newColumnMaxMarks.trim() || Number.isNaN(parsedMaxMarks) || parsedMaxMarks <= 0) {
+      setActionError('Max marks must be greater than 0.');
+      return;
+    }
 
     const maxOrder = Math.max(0, ...state.gradeColumns.map(c => c.order_index));
 
-    const { data: column } = await supabase
+    const { data: column, error } = await supabase
       .from('grade_columns')
       .insert({
         course_id: state.selectedCourse.id,
         name: newColumn.name,
         category: newColumn.category,
-        max_marks: newColumn.maxMarks,
+        max_marks: parsedMaxMarks,
         order_index: maxOrder + 1,
       })
       .select()
       .single();
+
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
 
     if (column) {
       const newGrades: Omit<Grade, 'id' | 'created_at' | 'updated_at'>[] = state.students.map(student => ({
@@ -397,7 +456,11 @@ export default function App() {
         score: 0,
       }));
 
-      const { data: grades } = await supabase.from('grades').insert(newGrades).select();
+      const { data: grades, error: gradesError } = await supabase.from('grades').insert(newGrades).select();
+
+      if (gradesError) {
+        setActionError(gradesError.message);
+      }
 
       if (grades) {
         setState(prev => ({
@@ -409,13 +472,23 @@ export default function App() {
 
       setShowAddColumnModal(false);
       setNewColumn({ name: '', category: 'Assignment', maxMarks: 20 });
+      setNewColumnMaxMarks('20');
+      showToast('Column added.');
     }
   };
 
   const handleAddStudent = async () => {
-    if (!state.selectedCourse || !newStudent.name.trim()) return;
+    setActionError('');
+    if (!state.selectedCourse) {
+      setActionError('Select a course before adding students.');
+      return;
+    }
+    if (!newStudent.name.trim()) {
+      setActionError('Student name is required.');
+      return;
+    }
 
-    const { data: student } = await supabase
+    const { data: student, error } = await supabase
       .from('students')
       .insert({
         name: newStudent.name.trim(),
@@ -425,6 +498,11 @@ export default function App() {
       .select()
       .single();
 
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+
     if (student) {
       if (state.gradeColumns.length > 0) {
         const newGrades: Omit<Grade, 'id' | 'created_at' | 'updated_at'>[] = state.gradeColumns.map(col => ({
@@ -433,7 +511,11 @@ export default function App() {
           score: 0,
         }));
 
-        const { data: grades } = await supabase.from('grades').insert(newGrades).select();
+        const { data: grades, error: gradesError } = await supabase.from('grades').insert(newGrades).select();
+
+        if (gradesError) {
+          setActionError(gradesError.message);
+        }
 
         if (grades) {
           setState(prev => ({
@@ -450,6 +532,7 @@ export default function App() {
 
       setShowAddStudentModal(false);
       setNewStudent({ name: '', email: '' });
+      showToast('Student added.');
     }
   };
 
@@ -482,7 +565,11 @@ export default function App() {
   };
 
   const handleImportStudents = async (file: File) => {
-    if (!state.selectedCourse) return;
+    if (!state.selectedCourse) {
+      setActionError('Select a course before importing students.');
+      return;
+    }
+    setActionError('');
     setImportError('');
 
     const text = await file.text();
@@ -493,7 +580,7 @@ export default function App() {
       return;
     }
 
-    const { data: students } = await supabase
+    const { data: students, error } = await supabase
       .from('students')
       .insert(
         rows.map(row => ({
@@ -503,6 +590,11 @@ export default function App() {
         }))
       )
       .select();
+
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
 
     if (students && students.length > 0) {
       if (state.gradeColumns.length > 0) {
@@ -517,7 +609,11 @@ export default function App() {
           });
         });
 
-        const { data: grades } = await supabase.from('grades').insert(newGrades).select();
+        const { data: grades, error: gradesError } = await supabase.from('grades').insert(newGrades).select();
+
+        if (gradesError) {
+          setActionError(gradesError.message);
+        }
 
         setState(prev => ({
           ...prev,
@@ -527,23 +623,44 @@ export default function App() {
       } else {
         setState(prev => ({ ...prev, students: [...prev.students, ...students] }));
       }
+      showToast(`Imported ${students.length} student${students.length === 1 ? '' : 's'}.`);
     }
   };
 
   const handleEditGrade = async (studentId: string, columnId: string, newValue: number) => {
+    setActionError('');
     const numericValue = Math.max(0, newValue);
+    const column = state.gradeColumns.find(col => col.id === columnId);
+
+    if (!column) {
+      setActionError('Column not found for this grade.');
+      setEditingCell(null);
+      return;
+    }
+
+    if (numericValue > column.max_marks) {
+      setActionError(`Max for ${column.name} is ${column.max_marks}.`);
+      setEditingCell(null);
+      return;
+    }
 
     const existingGrade = state.grades.find(
       g => g.student_id === studentId && g.column_id === columnId
     );
 
     if (existingGrade) {
-      const { data: updatedGrade } = await supabase
+      const { data: updatedGrade, error } = await supabase
         .from('grades')
         .update({ score: numericValue, updated_at: new Date().toISOString() })
         .eq('id', existingGrade.id)
         .select()
         .single();
+
+      if (error) {
+        setActionError(error.message);
+        setEditingCell(null);
+        return;
+      }
 
       if (updatedGrade) {
         setState(prev => ({
@@ -552,12 +669,30 @@ export default function App() {
             g.id === existingGrade.id ? updatedGrade : g
           ),
         }));
+        showToast('Grade saved.');
       }
     } else {
       // Create new grade
-      const newGrade = state.grades.map(g =>
-        g.student_id === studentId && g.column_id === columnId
-      );
+      const { data: newGrade, error } = await supabase
+        .from('grades')
+        .insert({
+          student_id: studentId,
+          column_id: columnId,
+          score: numericValue,
+        })
+        .select()
+        .single();
+
+      if (error) {
+        setActionError(error.message);
+        setEditingCell(null);
+        return;
+      }
+
+      if (newGrade) {
+        setState(prev => ({ ...prev, grades: [...prev.grades, newGrade] }));
+        showToast('Grade saved.');
+      }
     }
     setEditingCell(null);
   };
@@ -590,6 +725,10 @@ export default function App() {
 
   const navigateToDashboard = () => {
     setState(prev => ({ ...prev, view: 'dashboard', selectedCourse: null }));
+  };
+
+  const navigateToAnalytics = () => {
+    setState(prev => ({ ...prev, view: 'analytics' }));
   };
 
   const getGradeForCell = (studentId: string, columnId: string): number => {
@@ -738,6 +877,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50">
+      {successToast && (
+        <div className="fixed top-4 right-4 z-50">
+          <div className="px-4 py-3 bg-emerald-600 text-white text-sm font-medium rounded-lg shadow-lg">
+            {successToast}
+          </div>
+        </div>
+      )}
       {state.view === 'dashboard' && (
         <>
           {/* Header */}
@@ -802,6 +948,11 @@ export default function App() {
 
           {/* Main Content */}
           <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            {actionError && (
+              <div className="mb-6 px-4 py-3 bg-rose-50 border border-rose-200 text-rose-700 text-sm rounded-lg">
+                {actionError}
+              </div>
+            )}
             <div className="mb-8">
               <h2 className="text-2xl font-bold text-slate-900 mb-2">My Courses</h2>
               <p className="text-slate-600">Manage your courses and student grades</p>
@@ -904,7 +1055,12 @@ export default function App() {
 
             <nav className="flex-1 p-2 space-y-1">
               <button
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-slate-100 text-slate-900 hover:bg-slate-200 transition-colors`}
+                onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'gradebook'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
               >
                 <BookOpen className="w-5 h-5 flex-shrink-0" />
                 {!sidebarCollapsed && <span className="font-medium text-sm">Gradebook</span>}
@@ -916,7 +1072,12 @@ export default function App() {
                 {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
               </button>
               <button
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
+                onClick={navigateToAnalytics}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'analytics'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
               >
                 <BarChart3 className="w-5 h-5 flex-shrink-0" />
                 {!sidebarCollapsed && <span className="font-medium text-sm">Analytics</span>}
@@ -994,6 +1155,11 @@ export default function App() {
             <div className="flex-1 flex min-w-0 overflow-hidden">
               {/* Table Container */}
               <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white">
+                {actionError && (
+                  <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
+                    {actionError}
+                  </div>
+                )}
                 {importError && (
                   <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
                     {importError}
@@ -1065,16 +1231,9 @@ export default function App() {
                           <input
                             type="text"
                             value={newStudent.name}
-                            onChange={e => setNewStudent({ ...newStudent, name: e.target.value })}
+                            onChange={e => setNewStudent({ name: e.target.value, email: '' })}
                             placeholder="Student name"
                             className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
-                          />
-                          <input
-                            type="email"
-                            value={newStudent.email}
-                            onChange={e => setNewStudent({ ...newStudent, email: e.target.value })}
-                            placeholder="Email (optional)"
-                            className="w-full mt-2 px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
                           />
                           <button
                             onClick={handleAddStudent}
@@ -1116,6 +1275,8 @@ export default function App() {
                               {editingCell === `${student.id}-${col.id}` ? (
                                 <input
                                   type="number"
+                                  min={0}
+                                  max={col.max_marks}
                                   value={editValue}
                                   onChange={e => setEditValue(e.target.value)}
                                   onBlur={() => handleEditGrade(student.id, col.id, parseFloat(editValue) || 0)}
@@ -1160,6 +1321,159 @@ export default function App() {
                     </div>
                   </div>
                 )}
+              </div>
+
+            </div>
+          </div>
+        </div>
+      )}
+
+      {state.view === 'analytics' && state.selectedCourse && (
+        <div className="flex h-screen bg-slate-50">
+          {/* Left Sidebar */}
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
+            <div className="p-4 border-b border-slate-200">
+              <button
+                onClick={navigateToDashboard}
+                className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors w-full"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Dashboard</span>}
+              </button>
+            </div>
+
+            <nav className="flex-1 p-2 space-y-1">
+              <button
+                onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'gradebook'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <BookOpen className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Gradebook</span>}
+              </button>
+              <button
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
+              >
+                <Settings className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
+              </button>
+              <button
+                onClick={navigateToAnalytics}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'analytics'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <BarChart3 className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Analytics</span>}
+              </button>
+            </nav>
+
+            <button
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="p-4 border-t border-slate-200 text-slate-600 hover:text-slate-900 transition-colors flex justify-center"
+            >
+              {sidebarCollapsed ? (
+                <ChevronDown className="w-5 h-5 rotate-[-90deg]" />
+              ) : (
+                <ChevronDown className="w-5 h-5 rotate-90" />
+              )}
+            </button>
+          </div>
+
+          {/* Main Content Area */}
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            {/* Top Bar */}
+            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
+                    <button onClick={navigateToDashboard} className="hover:text-slate-900 transition-colors">
+                      Dashboard
+                    </button>
+                    <span>/</span>
+                    <span className="text-slate-900 font-medium truncate">Analytics</span>
+                  </div>
+                  <h1 className="text-xl font-semibold text-slate-900 truncate">{state.selectedCourse.name}</h1>
+                </div>
+              </div>
+            </header>
+
+            <div className="flex-1 flex min-w-0 overflow-hidden">
+              <div className="flex-1 bg-white overflow-auto">
+                {actionError && (
+                  <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
+                    {actionError}
+                  </div>
+                )}
+                <div className="p-6">
+                  <div className="mb-4">
+                    <h2 className="text-lg font-semibold text-slate-900">Grade Distribution</h2>
+                    <p className="text-sm text-slate-600">Review outcomes after applying the curve.</p>
+                  </div>
+
+                  <div className="h-56 flex items-end justify-center gap-2 bg-slate-50 rounded-xl p-4">
+                    {Object.entries(getGradeDistribution()).map(([grade, count]) => {
+                      const maxCount = Math.max(...Object.values(getGradeDistribution()));
+                      const height = maxCount > 0 ? Math.max((count / maxCount) * 100, 6) : 6;
+                      const colors: Record<string, string> = {
+                        A: 'from-emerald-500 to-emerald-600',
+                        B: 'from-blue-500 to-blue-600',
+                        C: 'from-amber-500 to-amber-600',
+                        D: 'from-orange-500 to-orange-600',
+                        F: 'from-rose-500 to-rose-600',
+                      };
+
+                      return (
+                        <div key={grade} className="flex flex-col items-center gap-2 flex-1">
+                          <div
+                            className={`w-full rounded-t-md bg-gradient-to-t ${colors[grade]} transition-all duration-300`}
+                            style={{ height: `${height}%` }}
+                          />
+                          <span className="text-xs font-bold text-slate-700">{grade}</span>
+                          <span className="text-xs text-slate-500">{count}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
+                    <div className="rounded-lg border border-slate-200 p-4">
+                      <div className="text-xs uppercase tracking-wide text-slate-500">Average</div>
+                      <div className="text-2xl font-semibold text-slate-900 mt-1">
+                        {state.students.length > 0
+                          ? Math.round(
+                              state.students.reduce((sum, s) => sum + calculateAdjustedTotal(s.id), 0) /
+                                state.students.length
+                            )
+                          : 0}
+                        %
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 p-4">
+                      <div className="text-xs uppercase tracking-wide text-slate-500">High</div>
+                      <div className="text-2xl font-semibold text-emerald-600 mt-1">
+                        {state.students.length > 0
+                          ? Math.max(...state.students.map(s => calculateAdjustedTotal(s.id)))
+                          : 0}
+                        %
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 p-4">
+                      <div className="text-xs uppercase tracking-wide text-slate-500">Low</div>
+                      <div className="text-2xl font-semibold text-rose-600 mt-1">
+                        {state.students.length > 0
+                          ? Math.min(...state.students.map(s => calculateAdjustedTotal(s.id)))
+                          : 0}
+                        %
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Right Sidebar - Bell Curve Adjustment */}
@@ -1225,66 +1539,6 @@ export default function App() {
                       )}
                       Apply Curve
                     </button>
-                  </div>
-                </div>
-
-                {/* Grade Distribution Chart */}
-                <div className="flex-1 p-5 overflow-auto flex flex-col">
-                  <h3 className="text-sm font-semibold text-slate-900 mb-3">Distribution</h3>
-
-                  <div className="h-40 flex items-end justify-center gap-1.5 bg-slate-50 rounded-lg p-3 mb-4">
-                    {Object.entries(getGradeDistribution()).map(([grade, count]) => {
-                      const maxCount = Math.max(...Object.values(getGradeDistribution()));
-                      const height = maxCount > 0 ? Math.max((count / maxCount) * 100, 5) : 5;
-                      const colors: Record<string, string> = {
-                        A: 'from-emerald-500 to-emerald-600',
-                        B: 'from-blue-500 to-blue-600',
-                        C: 'from-amber-500 to-amber-600',
-                        D: 'from-orange-500 to-orange-600',
-                        F: 'from-rose-500 to-rose-600',
-                      };
-
-                      return (
-                        <div key={grade} className="flex flex-col items-center gap-1 flex-1">
-                          <div
-                            className={`w-full rounded-t-md bg-gradient-to-t ${colors[grade]} transition-all duration-300`}
-                            style={{ height: `${height}%` }}
-                          />
-                          <span className="text-xs font-bold text-slate-700">{grade}</span>
-                          <span className="text-xs text-slate-500">{count}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-600">Avg</span>
-                      <span className="font-semibold text-slate-900">
-                        {state.students.length > 0
-                          ? Math.round(
-                              state.students.reduce((sum, s) => sum + calculateAdjustedTotal(s.id), 0) /
-                                state.students.length
-                            )
-                          : 0}
-                        %
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-600">High</span>
-                      <span className="font-semibold text-emerald-600">
-                        {Math.max(...state.students.map(s => calculateAdjustedTotal(s.id)))}%
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-600">Low</span>
-                      <span className="font-semibold text-rose-600">
-                        {state.students.length > 0
-                          ? Math.min(...state.students.map(s => calculateAdjustedTotal(s.id)))
-                          : 0}
-                        %
-                      </span>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -1384,8 +1638,9 @@ export default function App() {
                 </label>
                 <input
                   type="number"
-                  value={newColumn.maxMarks}
-                  onChange={e => setNewColumn({ ...newColumn, maxMarks: parseInt(e.target.value) || 20 })}
+                  min={0}
+                  value={newColumnMaxMarks}
+                  onChange={e => setNewColumnMaxMarks(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
                 />
               </div>
