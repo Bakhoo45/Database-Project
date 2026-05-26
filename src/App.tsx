@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { supabase, type Course, type Student, type GradeColumn, type Grade } from './lib/supabase';
 
-type GradeCategory = 'Assignment' | 'Quiz' | 'Project' | 'Attendance' | 'Class Activity';
+type GradeCategory = 'Assignment' | 'Quiz' | 'Project' | 'Mid' | 'Final' | 'Attendance' | 'Class Activity';
 
 type ConfirmAction = {
   title: string;
@@ -34,7 +34,7 @@ type ConfirmAction = {
 };
 
 type AppState = {
-  view: 'dashboard' | 'gradebook' | 'analytics' | 'login';
+  view: 'dashboard' | 'gradebook' | 'analytics' | 'settings' | 'login';
   selectedCourse: Course | null;
   courses: Course[];
   students: Student[];
@@ -52,6 +52,8 @@ const CATEGORY_ICONS: Record<GradeCategory, React.ReactNode> = {
   Assignment: <FileText className="w-3.5 h-3.5" />,
   Quiz: <ClipboardList className="w-3.5 h-3.5" />,
   Project: <BookOpen className="w-3.5 h-3.5" />,
+  Mid: <ClipboardList className="w-3.5 h-3.5" />,
+  Final: <TrendingUp className="w-3.5 h-3.5" />,
   Attendance: <Calendar className="w-3.5 h-3.5" />,
   'Class Activity': <Users className="w-3.5 h-3.5" />,
 };
@@ -60,9 +62,13 @@ const CATEGORY_COLORS: Record<GradeCategory, string> = {
   Assignment: 'bg-blue-50 text-blue-700 border-blue-200',
   Quiz: 'bg-amber-50 text-amber-700 border-amber-200',
   Project: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Mid: 'bg-violet-50 text-violet-700 border-violet-200',
+  Final: 'bg-slate-50 text-slate-700 border-slate-200',
   Attendance: 'bg-rose-50 text-rose-700 border-rose-200',
   'Class Activity': 'bg-cyan-50 text-cyan-700 border-cyan-200',
 };
+
+const ALL_GRADE_CATEGORIES: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Mid', 'Final', 'Attendance', 'Class Activity'];
 
 export default function App() {
   const [state, setState] = useState<AppState>({
@@ -88,6 +94,15 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [editingCell, setEditingCell] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>('');
+  const [categoryWeights, setCategoryWeights] = useState<Record<GradeCategory, number>>({
+    Assignment: 20,
+    Quiz: 20,
+    Project: 20,
+    Mid: 10,
+    Final: 10,
+    Attendance: 10,
+    'Class Activity': 10,
+  });
   
 
   const [newCourseName, setNewCourseName] = useState('');
@@ -360,24 +375,34 @@ export default function App() {
     }));
   };
 
-  const calculateRawTotal = useCallback((studentId: string): number => {
-    const studentGrades = state.grades.filter(g => g.student_id === studentId);
-    if (state.gradeColumns.length === 0) return 0;
+  const calculateCategoryAverage = useCallback((studentId: string, category: GradeCategory): number => {
+    const categoryColumns = state.gradeColumns.filter(column => column.category === category);
+    if (categoryColumns.length === 0) return 0;
 
     let totalPoints = 0;
-    let maxPoints = 0;
+    let totalMaxPoints = 0;
 
-    studentGrades.forEach(grade => {
-      const column = state.gradeColumns.find(c => c.id === grade.column_id);
-      if (column) {
+    categoryColumns.forEach(column => {
+      const grade = state.grades.find(item => item.student_id === studentId && item.column_id === column.id);
+      if (grade) {
         totalPoints += grade.score;
-        maxPoints += column.max_marks;
       }
+      totalMaxPoints += column.max_marks;
     });
 
-    if (maxPoints === 0) return 0;
-    return Math.round((totalPoints / maxPoints) * 100);
+    if (totalMaxPoints === 0) return 0;
+    return (totalPoints / totalMaxPoints) * 100;
   }, [state.grades, state.gradeColumns]);
+
+  const calculateRawTotal = useCallback((studentId: string): number => {
+    return Math.round(
+      ALL_GRADE_CATEGORIES.reduce((total, category) => {
+        const weight = categoryWeights[category] ?? 0;
+        const categoryAverage = calculateCategoryAverage(studentId, category);
+        return total + (categoryAverage * weight) / 100;
+      }, 0)
+    );
+  }, [calculateCategoryAverage, categoryWeights]);
 
   const calculateAdjustedTotal = (studentId: string): number => {
     if (state.adjustedGrades[studentId] !== undefined) {
@@ -840,6 +865,7 @@ export default function App() {
   
 
   const navigateToGradebook = async (course: Course) => {
+    setSidebarCollapsed(true);
     setState(prev => ({ ...prev, view: 'gradebook', selectedCourse: course }));
     await loadGradebookData(course.id);
   };
@@ -850,6 +876,10 @@ export default function App() {
 
   const navigateToAnalytics = () => {
     setState(prev => ({ ...prev, view: 'analytics' }));
+  };
+
+  const navigateToSettings = () => {
+    setState(prev => ({ ...prev, view: 'settings' }));
   };
 
   const getGradeForCell = (studentId: string, columnId: string): number => {
@@ -864,7 +894,7 @@ export default function App() {
     return acc;
   }, {} as Record<string, GradeColumn[]>);
 
-  const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Attendance', 'Class Activity'];
+  const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Mid', 'Final', 'Attendance', 'Class Activity'];
   const orderedColumns = categoryOrder.flatMap(category => groupedColumns[category] || []);
   const gridTemplateColumns = `minmax(13rem, 1.35fr) ${orderedColumns.map(() => 'minmax(7rem, 1fr)').join(' ')} minmax(10rem, 0.95fr) minmax(10rem, 0.95fr)`;
   const firstIndexByCategory = categoryOrder.reduce((acc, cat) => {
@@ -872,6 +902,7 @@ export default function App() {
     if (idx !== -1) acc[cat] = idx;
     return acc;
   }, {} as Record<string, number>);
+  const categoryWeightTotal = ALL_GRADE_CATEGORIES.reduce((sum, category) => sum + (categoryWeights[category] ?? 0), 0);
 
   if (state.loading && state.view === 'login') {
     return (
@@ -1237,7 +1268,12 @@ export default function App() {
                 {!sidebarCollapsed && <span className="font-medium text-sm">Gradebook</span>}
               </button>
               <button
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
+                onClick={navigateToSettings}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'settings'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
               >
                 <Settings className="w-5 h-5 flex-shrink-0" />
                 {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
@@ -1338,7 +1374,7 @@ export default function App() {
                             <div
                               key={cat}
                               style={{ gridColumn: `span ${span}` }}
-                              className="px-3 py-3 border-r border-slate-200 font-semibold text-slate-700 flex items-center"
+                              className="px-3 py-3 border-r border-slate-200 font-semibold text-slate-700 flex items-center justify-center"
                             >
                               <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 whitespace-nowrap">
                                 {CATEGORY_ICONS[cat as GradeCategory]}
@@ -1517,6 +1553,146 @@ export default function App() {
         </div>
       )}
 
+      {state.view === 'settings' && state.selectedCourse && (
+        <div className="flex h-screen bg-slate-50">
+          {/* Left Sidebar */}
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
+            <div className="p-4 border-b border-slate-200">
+              <button
+                onClick={navigateToDashboard}
+                className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors w-full"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Dashboard</span>}
+              </button>
+            </div>
+
+            <nav className="flex-1 p-2 space-y-1">
+              <button
+                onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'gradebook'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <BookOpen className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Gradebook</span>}
+              </button>
+              <button
+                onClick={navigateToSettings}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'settings'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <Settings className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
+              </button>
+              <button
+                onClick={navigateToAnalytics}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'analytics'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <BarChart3 className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Analytics</span>}
+              </button>
+            </nav>
+
+            <button
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="p-4 border-t border-slate-200 text-slate-600 hover:text-slate-900 transition-colors flex justify-center"
+            >
+              {sidebarCollapsed ? (
+                <ChevronDown className="w-5 h-5 rotate-[-90deg]" />
+              ) : (
+                <ChevronDown className="w-5 h-5 rotate-90" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
+                    <button onClick={navigateToDashboard} className="hover:text-slate-900 transition-colors">
+                      Dashboard
+                    </button>
+                    <span>/</span>
+                    <span className="text-slate-900 font-medium truncate">Settings</span>
+                  </div>
+                  <h1 className="text-xl font-semibold text-slate-900 truncate">{state.selectedCourse.name}</h1>
+                </div>
+              </div>
+            </header>
+
+            <div className="flex-1 flex min-w-0 overflow-hidden">
+              <div className="flex-1 bg-white overflow-auto">
+                {actionError && (
+                  <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
+                    {actionError}
+                  </div>
+                )}
+                <div className="p-6">
+                  <div className="max-w-5xl">
+                    <div className="mb-6">
+                      <h2 className="text-lg font-semibold text-slate-900">Category Weights</h2>
+                      <p className="text-sm text-slate-600">
+                        Set how much each category counts toward the final 100 percent.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                      {ALL_GRADE_CATEGORIES.map(category => (
+                        <div key={category} className="rounded-xl border border-slate-200 p-4 shadow-sm bg-slate-50">
+                          <div className="flex items-center gap-2 mb-3 text-slate-900 font-medium">
+                            {CATEGORY_ICONS[category]}
+                            <span>{category}</span>
+                          </div>
+                          <label className="block text-xs uppercase tracking-wide text-slate-500 mb-1.5">
+                            Weight (%)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={categoryWeights[category]}
+                            onChange={e =>
+                              setCategoryWeights(prev => ({
+                                ...prev,
+                                [category]: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                              }))
+                            }
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900 text-sm bg-white"
+                          />
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div>
+                        <div className="text-xs uppercase tracking-wide text-slate-500">Current total</div>
+                        <div className="text-lg font-semibold text-slate-900">{categoryWeightTotal}%</div>
+                      </div>
+                      <div className={`text-sm font-medium ${categoryWeightTotal === 100 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                        {categoryWeightTotal === 100
+                          ? 'Weights are balanced at 100%.'
+                          : 'Adjust the values so they add up to 100%.'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {state.view === 'analytics' && state.selectedCourse && (
         <div className="flex h-screen bg-slate-50">
           {/* Left Sidebar */}
@@ -1544,7 +1720,12 @@ export default function App() {
                 {!sidebarCollapsed && <span className="font-medium text-sm">Gradebook</span>}
               </button>
               <button
-                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
+                onClick={navigateToSettings}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'settings'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
               >
                 <Settings className="w-5 h-5 flex-shrink-0" />
                 {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
