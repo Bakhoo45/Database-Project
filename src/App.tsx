@@ -1,0 +1,996 @@
+import { useState, useEffect, useCallback } from 'react';
+import {
+  BookOpen,
+  Plus,
+  Upload,
+  ChevronDown,
+  ChevronLeft,
+  LayoutDashboard,
+  Settings,
+  BarChart3,
+  Users,
+  Calendar,
+  ClipboardList,
+  FileText,
+  User,
+  LogOut,
+  X,
+  Loader2,
+  Edit3,
+  Save,
+  TrendingUp,
+} from 'lucide-react';
+import { supabase, type Course, type Student, type GradeColumn, type Grade } from './lib/supabase';
+
+type GradeCategory = 'Assignment' | 'Quiz' | 'Project' | 'Attendance' | 'Class Activity';
+
+type AppState = {
+  view: 'dashboard' | 'gradebook';
+  selectedCourse: Course | null;
+  courses: Course[];
+  students: Student[];
+  gradeColumns: GradeColumn[];
+  grades: Grade[];
+  adjustedGrades: Record<string, number>;
+  loading: boolean;
+  bellCurveEnabled: boolean;
+  targetMean: number;
+  targetStdDev: number;
+  user: { email: string } | null;
+};
+
+const CATEGORY_ICONS: Record<GradeCategory, React.ReactNode> = {
+  Assignment: <FileText className="w-3.5 h-3.5" />,
+  Quiz: <ClipboardList className="w-3.5 h-3.5" />,
+  Project: <BookOpen className="w-3.5 h-3.5" />,
+  Attendance: <Calendar className="w-3.5 h-3.5" />,
+  'Class Activity': <Users className="w-3.5 h-3.5" />,
+};
+
+const CATEGORY_COLORS: Record<GradeCategory, string> = {
+  Assignment: 'bg-blue-50 text-blue-700 border-blue-200',
+  Quiz: 'bg-amber-50 text-amber-700 border-amber-200',
+  Project: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Attendance: 'bg-rose-50 text-rose-700 border-rose-200',
+  'Class Activity': 'bg-cyan-50 text-cyan-700 border-cyan-200',
+};
+
+export default function App() {
+  const [state, setState] = useState<AppState>({
+    view: 'dashboard',
+    selectedCourse: null,
+    courses: [],
+    students: [],
+    gradeColumns: [],
+    grades: [],
+    adjustedGrades: {},
+    loading: true,
+    bellCurveEnabled: false,
+    targetMean: 75,
+    targetStdDev: 12,
+    user: null,
+  });
+
+  const [showAddCourseModal, setShowAddCourseModal] = useState(false);
+  const [showAddColumnModal, setShowAddColumnModal] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [editingCell, setEditingCell] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState<string>('');
+  const [dragActive, setDragActive] = useState(false);
+  const [importing, setImporting] = useState(false);
+
+  const [newCourseName, setNewCourseName] = useState('');
+  const [newColumn, setNewColumn] = useState({
+    name: '',
+    category: 'Assignment' as GradeCategory,
+    maxMarks: 20,
+  });
+
+  useEffect(() => {
+    initializeData();
+  }, []);
+
+  const initializeData = async () => {
+    setState(prev => ({ ...prev, loading: true }));
+
+    // Mock user for demo
+    const mockUser = { email: 'teacher@university.edu' };
+    setState(prev => ({ ...prev, user: mockUser }));
+
+    // Fetch existing courses
+    const { data: courses } = await supabase.from('courses').select('*');
+
+    if (courses && courses.length > 0) {
+      setState(prev => ({ ...prev, courses, loading: false }));
+    } else {
+      // Create demo course if no courses exist
+      const { data: newCourse } = await supabase
+        .from('courses')
+        .insert({
+          name: 'Database Systems 101',
+          description: 'Introduction to database design and SQL',
+          user_id: '00000000-0000-0000-0000-000000000000',
+        })
+        .select()
+        .single();
+
+      if (newCourse) {
+        const { data: columns } = await supabase
+          .from('grade_columns')
+          .insert([
+            { course_id: newCourse.id, name: 'Quiz 1', category: 'Quiz', max_marks: 20, order_index: 1 },
+            { course_id: newCourse.id, name: 'Assignment 1', category: 'Assignment', max_marks: 30, order_index: 2 },
+            { course_id: newCourse.id, name: 'Midterm', category: 'Quiz', max_marks: 50, order_index: 3 },
+            { course_id: newCourse.id, name: 'Project', category: 'Project', max_marks: 100, order_index: 4 },
+            { course_id: newCourse.id, name: 'Participation', category: 'Class Activity', max_marks: 10, order_index: 5 },
+          ] as Omit<GradeColumn, 'id' | 'created_at'>[])
+          .select();
+
+        if (columns) {
+          const studentNames = [
+            'Alice Johnson', 'Bob Martinez', 'Carol Williams', 'David Chen',
+            'Emma Thompson', 'Frank Rodriguez', 'Grace Kim', 'Henry Patel',
+            'Isabella Garcia', 'Jack O\'Brien'
+          ];
+
+          const studentsData = studentNames.map((name, index) => ({
+            name,
+            email: `${name.toLowerCase().replace(' ', '.').replace('\'', '')}@student.edu`,
+            course_id: newCourse.id,
+          }));
+
+          const { data: students } = await supabase
+            .from('students')
+            .insert(studentsData)
+            .select();
+
+          if (students && columns) {
+            const gradesData: Omit<Grade, 'id' | 'created_at' | 'updated_at'>[] = [];
+            students.forEach(student => {
+              columns.forEach(col => {
+                const maxScore = Math.floor(col.max_marks * (0.6 + Math.random() * 0.35));
+                gradesData.push({
+                  student_id: student.id,
+                  column_id: col.id,
+                  score: maxScore,
+                });
+              });
+            });
+
+            await supabase.from('grades').insert(gradesData);
+          }
+        }
+
+        setState(prev => ({ ...prev, courses: [newCourse], loading: false }));
+      } else {
+        setState(prev => ({ ...prev, loading: false }));
+      }
+    }
+  };
+
+  const loadGradebookData = async (courseId: string) => {
+    setState(prev => ({ ...prev, loading: true }));
+
+    const { data: students } = await supabase
+      .from('students')
+      .select('*')
+      .eq('course_id', courseId)
+      .order('name');
+
+    const { data: columns } = await supabase
+      .from('grade_columns')
+      .select('*')
+      .eq('course_id', courseId)
+      .order('order_index');
+
+    const { data: grades } = await supabase
+      .from('grades')
+      .select('*')
+      .in('student_id', students?.map(s => s.id) || [])
+      .in('column_id', columns?.map(c => c.id) || []);
+
+    setState(prev => ({
+      ...prev,
+      students: students || [],
+      gradeColumns: columns || [],
+      grades: grades || [],
+      adjustedGrades: {},
+      loading: false,
+    }));
+  };
+
+  const calculateRawTotal = useCallback((studentId: string): number => {
+    const studentGrades = state.grades.filter(g => g.student_id === studentId);
+    if (state.gradeColumns.length === 0) return 0;
+
+    let totalPoints = 0;
+    let maxPoints = 0;
+
+    studentGrades.forEach(grade => {
+      const column = state.gradeColumns.find(c => c.id === grade.column_id);
+      if (column) {
+        totalPoints += grade.score;
+        maxPoints += column.max_marks;
+      }
+    });
+
+    if (maxPoints === 0) return 0;
+    return Math.round((totalPoints / maxPoints) * 100);
+  }, [state.grades, state.gradeColumns]);
+
+  const calculateAdjustedTotal = (studentId: string): number => {
+    if (state.adjustedGrades[studentId] !== undefined) {
+      return state.adjustedGrades[studentId];
+    }
+    return calculateRawTotal(studentId);
+  };
+
+  const applyBellCurve = async () => {
+    setState(prev => ({ ...prev, loading: true }));
+
+    // Simulate server processing
+    await new Promise(resolve => setTimeout(resolve, 1500));
+
+    const rawScores = state.students.map(s => calculateRawTotal(s.id));
+    const targetMean = state.targetMean;
+    const targetStdDev = state.targetStdDev;
+
+    // Calculate current mean and std dev
+    const currentMean = rawScores.reduce((a, b) => a + b, 0) / rawScores.length;
+    const variance = rawScores.reduce((sum, score) => sum + Math.pow(score - currentMean, 2), 0) / rawScores.length;
+    const currentStdDev = Math.sqrt(variance);
+
+    // Apply transformation
+    const newAdjusted: Record<string, number> = {};
+    state.students.forEach(student => {
+      const raw = calculateRawTotal(student.id);
+      const normalized = currentStdDev > 0 ? (raw - currentMean) / currentStdDev : 0;
+      const adjusted = Math.max(0, Math.min(100, targetMean + normalized * targetStdDev));
+      newAdjusted[student.id] = Math.round(adjusted);
+    });
+
+    setState(prev => ({ ...prev, adjustedGrades: newAdjusted, loading: false }));
+  };
+
+  const getGradeDistribution = () => {
+    const distribution = { A: 0, B: 0, C: 0, D: 0, F: 0 };
+
+    state.students.forEach(student => {
+      const score = calculateAdjustedTotal(student.id);
+      if (score >= 90) distribution.A++;
+      else if (score >= 80) distribution.B++;
+      else if (score >= 70) distribution.C++;
+      else if (score >= 60) distribution.D++;
+      else distribution.F++;
+    });
+
+    return distribution;
+  };
+
+  const handleAddCourse = async () => {
+    if (!newCourseName.trim()) return;
+
+    const { data: course } = await supabase
+      .from('courses')
+      .insert({
+        name: newCourseName,
+        description: '',
+        user_id: '00000000-0000-0000-0000-000000000000',
+      })
+      .select()
+      .single();
+
+    if (course) {
+      setState(prev => ({ ...prev, courses: [...prev.courses, course] }));
+      setShowAddCourseModal(false);
+      setNewCourseName('');
+    }
+  };
+
+  const handleAddColumn = async () => {
+    if (!state.selectedCourse || !newColumn.name.trim()) return;
+
+    const maxOrder = Math.max(0, ...state.gradeColumns.map(c => c.order_index));
+
+    const { data: column } = await supabase
+      .from('grade_columns')
+      .insert({
+        course_id: state.selectedCourse.id,
+        name: newColumn.name,
+        category: newColumn.category,
+        max_marks: newColumn.maxMarks,
+        order_index: maxOrder + 1,
+      })
+      .select()
+      .single();
+
+    if (column) {
+      const newGrades: Omit<Grade, 'id' | 'created_at' | 'updated_at'>[] = state.students.map(student => ({
+        student_id: student.id,
+        column_id: column.id,
+        score: 0,
+      }));
+
+      const { data: grades } = await supabase.from('grades').insert(newGrades).select();
+
+      if (grades) {
+        setState(prev => ({
+          ...prev,
+          gradeColumns: [...prev.gradeColumns, column],
+          grades: [...prev.grades, ...grades],
+        }));
+      }
+
+      setShowAddColumnModal(false);
+      setNewColumn({ name: '', category: 'Assignment', maxMarks: 20 });
+    }
+  };
+
+  const handleEditGrade = async (studentId: string, columnId: string, newValue: number) => {
+    const numericValue = Math.max(0, newValue);
+
+    const existingGrade = state.grades.find(
+      g => g.student_id === studentId && g.column_id === columnId
+    );
+
+    if (existingGrade) {
+      const { data: updatedGrade } = await supabase
+        .from('grades')
+        .update({ score: numericValue, updated_at: new Date().toISOString() })
+        .eq('id', existingGrade.id)
+        .select()
+        .single();
+
+      if (updatedGrade) {
+        setState(prev => ({
+          ...prev,
+          grades: prev.grades.map(g =>
+            g.id === existingGrade.id ? updatedGrade : g
+          ),
+        }));
+      }
+    } else {
+      // Create new grade
+      const newGrade = state.grades.map(g =>
+        g.student_id === studentId && g.column_id === columnId
+      );
+    }
+    setEditingCell(null);
+  };
+
+  const handleDrag = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === 'dragenter' || e.type === 'dragover') {
+      setDragActive(true);
+    } else if (e.type === 'dragleave') {
+      setDragActive(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+
+    // Simulate import process
+    setImporting(true);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    setImporting(false);
+  };
+
+  const navigateToGradebook = async (course: Course) => {
+    setState(prev => ({ ...prev, view: 'gradebook', selectedCourse: course }));
+    await loadGradebookData(course.id);
+  };
+
+  const navigateToDashboard = () => {
+    setState(prev => ({ ...prev, view: 'dashboard', selectedCourse: null }));
+  };
+
+  const getGradeForCell = (studentId: string, columnId: string): number => {
+    const grade = state.grades.find(g => g.student_id === studentId && g.column_id === columnId);
+    return grade?.score ?? 0;
+  };
+
+  const groupedColumns = state.gradeColumns.reduce((acc, col) => {
+    const category = col.category;
+    if (!acc[category]) acc[category] = [];
+    acc[category].push(col);
+    return acc;
+  }, {} as Record<string, GradeColumn[]>);
+
+  const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Attendance', 'Class Activity'];
+
+  if (state.loading && state.view === 'dashboard') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
+          <p className="text-slate-600 font-medium">Loading gradebook...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      {state.view === 'dashboard' && (
+        <>
+          {/* Header */}
+          <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="flex items-center justify-between h-16">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center">
+                    <BookOpen className="w-5 h-5 text-white" />
+                  </div>
+                  <div>
+                    <h1 className="text-lg font-semibold text-slate-900">Teacher's Gradebook</h1>
+                    <p className="text-xs text-slate-500">Academic Management Portal</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <button
+                    onClick={() => setShowAddCourseModal(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm shadow-sm"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add New Course
+                  </button>
+
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowProfileMenu(!showProfileMenu)}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-100 transition-colors"
+                    >
+                      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-slate-600 to-slate-800 flex items-center justify-center">
+                        <User className="w-4 h-4 text-white" />
+                      </div>
+                      <ChevronDown className="w-4 h-4 text-slate-600" />
+                    </button>
+
+                    {showProfileMenu && (
+                      <div className="absolute right-0 mt-2 w-64 bg-white rounded-lg shadow-lg border border-slate-200 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-100">
+                          <p className="text-sm font-medium text-slate-900">
+                            {state.user?.email || 'teacher@university.edu'}
+                          </p>
+                        </div>
+                        <button className="w-full flex items-center gap-2 px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 transition-colors">
+                          <LogOut className="w-4 h-4" />
+                          Sign out
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          {/* Main Content */}
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            {/* Stats Bar */}
+            <div className="flex items-center gap-4 mb-6">
+              <div className="flex items-center gap-2 px-4 py-2 bg-white rounded-lg border border-slate-200">
+                <BookOpen className="w-4 h-4 text-slate-600" />
+                <span className="text-sm font-medium text-slate-900">{state.courses.length} Courses</span>
+              </div>
+            </div>
+
+            {/* Course Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+              {state.courses.map(course => (
+                <div
+                  key={course.id}
+                  className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all hover:border-slate-300 overflow-hidden"
+                >
+                  <div className="h-2 bg-gradient-to-r from-slate-700 to-slate-500" />
+                  <div className="p-5">
+                    <div className="flex items-start justify-between mb-3">
+                      <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center">
+                        <BookOpen className="w-5 h-5 text-slate-600" />
+                      </div>
+                    </div>
+                    <h3 className="text-lg font-semibold text-slate-900 mb-1">{course.name}</h3>
+                    <p className="text-sm text-slate-500 mb-4 line-clamp-2">
+                      {course.description || 'No description provided'}
+                    </p>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-sm text-slate-600">
+                        <Users className="w-4 h-4" />
+                        <span>Students enrolled</span>
+                      </div>
+                      <button
+                        onClick={() => navigateToGradebook(course)}
+                        className="px-3 py-1.5 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors"
+                      >
+                        View Gradebook
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {/* Import Card */}
+              <div
+                onDragEnter={handleDrag}
+                onDragLeave={handleDrag}
+                onDragOver={handleDrag}
+                onDrop={handleDrop}
+                className={`bg-white rounded-xl border-2 border-dashed ${
+                  dragActive ? 'border-slate-400 bg-slate-50' : 'border-slate-300'
+                } shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center min-h-[200px] p-5`}
+              >
+                {importing ? (
+                  <div className="flex flex-col items-center gap-3">
+                    <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
+                    <p className="text-sm font-medium text-slate-900">Importing data...</p>
+                  </div>
+                ) : (
+                  <>
+                    <Upload className="w-10 h-10 text-slate-400 mb-3" />
+                    <h3 className="text-lg font-semibold text-slate-900 mb-1">Import Existing Data</h3>
+                    <p className="text-sm text-slate-500 text-center mb-3">
+                      Drag and drop Excel, CSV, or<br />Google Sheets files here
+                    </p>
+                    <button className="px-3 py-1.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-200 transition-colors">
+                      Browse Files
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </main>
+        </>
+      )}
+
+      {state.view === 'gradebook' && state.selectedCourse && (
+        <div className="flex h-screen">
+          {/* Left Sidebar */}
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300`}>
+            <div className="p-4 border-b border-slate-200">
+              <button
+                onClick={navigateToDashboard}
+                className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors w-full"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                {!sidebarCollapsed && <span className="font-medium">Dashboard</span>}
+              </button>
+            </div>
+
+            <nav className="flex-1 p-2">
+              <button
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg bg-slate-100 text-slate-900`}
+              >
+                <BookOpen className="w-5 h-5" />
+                {!sidebarCollapsed && <span className="font-medium">Gradebook</span>}
+              </button>
+              <button
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors mt-1"
+              >
+                <Settings className="w-5 h-5" />
+                {!sidebarCollapsed && <span className="font-medium">Settings</span>}
+              </button>
+              <button
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors mt-1"
+              >
+                <BarChart3 className="w-5 h-5" />
+                {!sidebarCollapsed && <span className="font-medium">Analytics</span>}
+              </button>
+            </nav>
+
+            <button
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="p-4 border-t border-slate-200 text-slate-600 hover:text-slate-900 transition-colors"
+            >
+              {sidebarCollapsed ? (
+                <ChevronDown className="w-5 h-5 rotate-[-90deg]" />
+              ) : (
+                <ChevronDown className="w-5 h-5 rotate-90" />
+              )}
+            </button>
+          </div>
+
+          {/* Main Content */}
+          <div className="flex-1 flex flex-col overflow-hidden">
+            {/* Top Bar */}
+            <header className="bg-white border-b border-slate-200 px-6 py-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
+                    <button onClick={navigateToDashboard} className="hover:text-slate-900 transition-colors">
+                      Dashboard
+                    </button>
+                    <span>/</span>
+                    <span className="text-slate-900">{state.selectedCourse.name}</span>
+                  </div>
+                  <h1 className="text-xl font-semibold text-slate-900">{state.selectedCourse.name}</h1>
+                </div>
+
+                <button
+                  onClick={() => setShowAddColumnModal(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add New Column
+                </button>
+              </div>
+            </header>
+
+            {/* Gradebook Content */}
+            <div className="flex-1 flex overflow-hidden">
+              {/* Table Container */}
+              <div className="flex-1 overflow-auto bg-white">
+                {state.loading ? (
+                  <div className="flex items-center justify-center h-full">
+                    <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
+                  </div>
+                ) : (
+                  <div className="min-w-max">
+                    {/* Category Header Row */}
+                    <div className="sticky top-0 z-10 flex bg-slate-100 border-b-2 border-slate-200">
+                      <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200">
+                        Student Name
+                      </div>
+                      {categoryOrder.map(category => {
+                        const cols = groupedColumns[category] || [];
+                        if (cols.length === 0) return null;
+                        return (
+                          <div
+                            key={category}
+                            className="flex px-3 py-3 border-r border-slate-200 font-semibold text-slate-700 gap-px"
+                          >
+                            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200">
+                              {CATEGORY_ICONS[category as GradeCategory]}
+                              <span className="text-sm">{category}</span>
+                              <span className="text-xs text-slate-500">({cols.length})</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <div className="w-44 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-slate-200 text-center">
+                        Raw Total (100)
+                      </div>
+                      <div className="w-44 flex-shrink-0 px-4 py-3 font-semibold text-slate-600 bg-emerald-50 text-center">
+                        Adjusted Total (100)
+                      </div>
+                    </div>
+
+                    {/* Column Header Row with Max Marks */}
+                    <div className="sticky top-[52px] z-10 flex bg-white border-b-2 border-slate-200">
+                      <div className="w-52 flex-shrink-0 px-4 py-2 border-r border-slate-200 text-sm text-slate-600 text-center">
+                        <span className="text-slate-400">Click to edit</span>
+                      </div>
+                      {state.gradeColumns.map(col => (
+                        <div
+                          key={col.id}
+                          className="w-28 flex-shrink-0 px-2 py-2 border-r border-slate-200 text-center"
+                        >
+                          <div className="text-sm font-medium text-slate-900 mb-0.5">{col.name}</div>
+                          <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium border ${CATEGORY_COLORS[col.category]}`}>
+                            Max: {col.max_marks}
+                          </div>
+                        </div>
+                      ))}
+                      <div className="w-44 flex-shrink-0 px-4 py-3 border-r border-slate-200 text-xs text-slate-500 text-center">
+                        Weighted Total
+                      </div>
+                      <div className="w-44 flex-shrink-0 px-4 py-3 text-xs text-emerald-600 text-center">
+                        After Curve
+                      </div>
+                    </div>
+
+                    {/* Student Rows */}
+                    {state.students.map((student, rowIndex) => (
+                      <div
+                        key={student.id}
+                        className={`flex border-b border-slate-200 hover:bg-slate-50 transition-colors`}
+                      >
+                        <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-medium text-slate-900">
+                          {student.name}
+                        </div>
+                        {state.gradeColumns.map(col => (
+                          <div
+                            key={col.id}
+                            className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center"
+                          >
+                            {editingCell === `${student.id}-${col.id}` ? (
+                              <input
+                                type="number"
+                                value={editValue}
+                                onChange={e => setEditValue(e.target.value)}
+                                onBlur={() => handleEditGrade(student.id, col.id, parseFloat(editValue) || 0)}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter') {
+                                    handleEditGrade(student.id, col.id, parseFloat(editValue) || 0);
+                                  } else if (e.key === 'Escape') {
+                                    setEditingCell(null);
+                                  }
+                                }}
+                                className="w-16 px-2 py-1 text-center border-2 border-slate-400 rounded focus:outline-none focus:border-slate-600"
+                                autoFocus
+                              />
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setEditingCell(`${student.id}-${col.id}`);
+                                  setEditValue(getGradeForCell(student.id, col.id).toString());
+                                }}
+                                className="w-full h-full flex items-center justify-center gap-1 group"
+                              >
+                                <span className="text-slate-900 font-medium">
+                                  {getGradeForCell(student.id, col.id)}
+                                </span>
+                                <Edit3 className="w-3 h-3 text-slate-300 group-hover:text-slate-500 transition-colors" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        <div className="w-44 flex-shrink-0 border-r border-slate-200 flex items-center justify-center">
+                          <span className="font-semibold text-slate-700">
+                            {calculateRawTotal(student.id)}
+                          </span>
+                        </div>
+                        <div className="w-44 flex-shrink-0 flex items-center justify-center bg-emerald-50">
+                          <span className="font-semibold text-emerald-700">
+                            {calculateAdjustedTotal(student.id)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Right Sidebar - Bell Curve Adjustment */}
+              <div className="w-80 bg-white border-l border-slate-200 flex flex-col">
+                <div className="p-5 border-b border-slate-200">
+                  <div className="flex items-center gap-2 mb-3">
+                    <TrendingUp className="w-5 h-5 text-slate-600" />
+                    <h2 className="text-base font-semibold text-slate-900">Bell Curve Adjustment</h2>
+                  </div>
+
+                  <div className="space-y-4">
+                    <label className="flex items-center justify-between">
+                      <span className="text-sm text-slate-700">Auto Curve Scaling</span>
+                      <button
+                        onClick={() => setState(prev => ({ ...prev, bellCurveEnabled: !prev.bellCurveEnabled }))}
+                        className={`relative w-11 h-6 rounded-full transition-colors ${
+                          state.bellCurveEnabled ? 'bg-emerald-500' : 'bg-slate-300'
+                        }`}
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                            state.bellCurveEnabled ? 'translate-x-5' : ''
+                          }`}
+                        />
+                      </button>
+                    </label>
+
+                    <div className="w-full h-px bg-slate-200" />
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                        Target Class Mean
+                      </label>
+                      <input
+                        type="number"
+                        value={state.targetMean}
+                        onChange={e => setState(prev => ({ ...prev, targetMean: parseInt(e.target.value) || 75 }))}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                        Target Standard Deviation
+                      </label>
+                      <input
+                        type="number"
+                        value={state.targetStdDev}
+                        onChange={e => setState(prev => ({ ...prev, targetStdDev: parseInt(e.target.value) || 12 }))}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900"
+                      />
+                    </div>
+
+                    <button
+                      onClick={applyBellCurve}
+                      disabled={state.loading}
+                      className="w-full py-3 bg-gradient-to-r from-slate-800 to-slate-900 text-white font-semibold rounded-lg hover:from-slate-900 hover:to-slate-950 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    >
+                      {state.loading ? (
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                      ) : (
+                        <TrendingUp className="w-5 h-5" />
+                      )}
+                      Apply Bell Curve Logic
+                    </button>
+                  </div>
+                </div>
+
+                {/* Grade Distribution Chart */}
+                <div className="flex-1 p-5 overflow-auto">
+                  <h3 className="text-sm font-semibold text-slate-900 mb-4">Grade Distribution</h3>
+
+                  <div className="h-64 flex items-end justify-center gap-2 bg-slate-50 rounded-lg p-4">
+                    {Object.entries(getGradeDistribution()).map(([grade, count]) => {
+                      const maxCount = Math.max(...Object.values(getGradeDistribution()));
+                      const height = maxCount > 0 ? Math.max((count / maxCount) * 100, 5) : 5;
+                      const colors: Record<string, string> = {
+                        A: 'from-emerald-500 to-emerald-600',
+                        B: 'from-blue-500 to-blue-600',
+                        C: 'from-amber-500 to-amber-600',
+                        D: 'from-orange-500 to-orange-600',
+                        F: 'from-rose-500 to-rose-600',
+                      };
+
+                      return (
+                        <div key={grade} className="flex flex-col items-center gap-1">
+                          <div
+                            className={`w-8 rounded-t-md bg-gradient-to-t ${colors[grade]} transition-all duration-300`}
+                            style={{ height: `${height}%` }}
+                          />
+                          <span className="text-xs font-bold text-slate-700">{grade}</span>
+                          <span className="text-xs text-slate-500">{count}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-4 space-y-2">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-slate-600">Class Average</span>
+                      <span className="font-semibold text-slate-900">
+                        {state.students.length > 0
+                          ? Math.round(
+                              state.students.reduce((sum, s) => sum + calculateAdjustedTotal(s.id), 0) /
+                                state.students.length
+                            )
+                          : 0}
+                        %
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-slate-600">Highest Score</span>
+                      <span className="font-semibold text-emerald-600">
+                        {Math.max(...state.students.map(s => calculateAdjustedTotal(s.id)))}%
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-slate-600">Lowest Score</span>
+                      <span className="font-semibold text-rose-600">
+                        {state.students.length > 0
+                          ? Math.min(...state.students.map(s => calculateAdjustedTotal(s.id)))
+                          : 0}
+                        %
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Course Modal */}
+      {showAddCourseModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-semibold text-slate-900">Add New Course</h2>
+              <button
+                onClick={() => setShowAddCourseModal(false)}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Course Name
+                </label>
+                <input
+                  type="text"
+                  value={newCourseName}
+                  onChange={e => setNewCourseName(e.target.value)}
+                  placeholder="e.g., Data Structures"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <button
+                onClick={() => setShowAddCourseModal(false)}
+                className="px-4 py-2 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAddCourse}
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
+              >
+                Create Course
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Column Modal */}
+      {showAddColumnModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-semibold text-slate-900">Add New Column</h2>
+              <button
+                onClick={() => setShowAddColumnModal(false)}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Column Name
+                </label>
+                <input
+                  type="text"
+                  value={newColumn.name}
+                  onChange={e => setNewColumn({ ...newColumn, name: e.target.value })}
+                  placeholder="e.g., Quiz 2, Assignment 3"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Category
+                </label>
+                <select
+                  value={newColumn.category}
+                  onChange={e => setNewColumn({ ...newColumn, category: e.target.value as GradeCategory })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                >
+                  {categoryOrder.map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Max Marks
+                </label>
+                <input
+                  type="number"
+                  value={newColumn.maxMarks}
+                  onChange={e => setNewColumn({ ...newColumn, maxMarks: parseInt(e.target.value) || 20 })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <button
+                onClick={() => setShowAddColumnModal(false)}
+                className="px-4 py-2 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAddColumn}
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
+              >
+                Add Column
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
