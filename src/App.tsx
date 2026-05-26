@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BookOpen,
   Plus,
-  Upload,
   ChevronDown,
   ChevronLeft,
   Settings,
@@ -88,8 +87,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [editingCell, setEditingCell] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>('');
-  const [dragActive, setDragActive] = useState(false);
-  const [importing, setImporting] = useState(false);
+  
 
   const [newCourseName, setNewCourseName] = useState('');
   const [newColumn, setNewColumn] = useState({
@@ -98,11 +96,10 @@ export default function App() {
     maxMarks: 20,
   });
   const [newStudent, setNewStudent] = useState({ name: '', email: '' });
-  const [importError, setImportError] = useState('');
+  
   const [actionError, setActionError] = useState('');
   const [successToast, setSuccessToast] = useState('');
   const toastTimeoutRef = useRef<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [columnMenuOpenId, setColumnMenuOpenId] = useState<string | null>(null);
   const [showEditColumnModal, setShowEditColumnModal] = useState(false);
   const [editColumn, setEditColumn] = useState<GradeColumn | null>(null);
@@ -571,96 +568,7 @@ export default function App() {
     }
   };
 
-  const parseCsv = (content: string) => {
-    const lines = content
-      .split(/\r?\n/)
-      .map(line => line.trim())
-      .filter(Boolean);
-
-    if (lines.length === 0) return [];
-
-    const headers = lines[0]
-      .split(',')
-      .map(h => h.trim().toLowerCase().replace(/^"|"$/g, ''));
-
-    const nameIndex = headers.findIndex(h => h === 'name' || h === 'student name');
-    const emailIndex = headers.findIndex(h => h === 'email' || h === 'student email');
-
-    if (nameIndex === -1) {
-      return [];
-    }
-
-    return lines.slice(1).map(line => {
-      const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
-      return {
-        name: cols[nameIndex] || '',
-        email: emailIndex !== -1 ? (cols[emailIndex] || '') : '',
-      };
-    }).filter(row => row.name.trim().length > 0);
-  };
-
-  const handleImportStudents = async (file: File) => {
-    if (!state.selectedCourse) {
-      setActionError('Select a course before importing students.');
-      return;
-    }
-    setActionError('');
-    setImportError('');
-
-    const text = await file.text();
-    const rows = parseCsv(text);
-
-    if (rows.length === 0) {
-      setImportError('CSV must include a "name" or "student name" column.');
-      return;
-    }
-
-    const { data: students, error } = await supabase
-      .from('students')
-      .insert(
-        rows.map(row => ({
-          name: row.name.trim(),
-          email: row.email.trim() || null,
-          course_id: state.selectedCourse!.id,
-        }))
-      )
-      .select();
-
-    if (error) {
-      setActionError(error.message);
-      return;
-    }
-
-    if (students && students.length > 0) {
-      if (state.gradeColumns.length > 0) {
-        const newGrades: Omit<Grade, 'id' | 'created_at' | 'updated_at'>[] = [];
-        students.forEach(student => {
-          state.gradeColumns.forEach(col => {
-            newGrades.push({
-              student_id: student.id,
-              column_id: col.id,
-              score: 0,
-            });
-          });
-        });
-
-        const { data: grades, error: gradesError } = await supabase.from('grades').insert(newGrades).select();
-
-        if (gradesError) {
-          setActionError(gradesError.message);
-        }
-
-        setState(prev => ({
-          ...prev,
-          students: [...prev.students, ...students],
-          grades: grades ? [...prev.grades, ...grades] : prev.grades,
-        }));
-      } else {
-        setState(prev => ({ ...prev, students: [...prev.students, ...students] }));
-      }
-      showToast(`Imported ${students.length} student${students.length === 1 ? '' : 's'}.`);
-    }
-  };
+  
 
   const handleEditGrade = async (studentId: string, columnId: string, newValue: number) => {
     setActionError('');
@@ -838,26 +746,7 @@ export default function App() {
     });
   };
 
-  const handleDrag = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.type === 'dragenter' || e.type === 'dragover') {
-      setDragActive(true);
-    } else if (e.type === 'dragleave') {
-      setDragActive(false);
-    }
-  };
-
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-
-    // Simulate import process
-    setImporting(true);
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    setImporting(false);
-  };
+  
 
   const navigateToGradebook = async (course: Course) => {
     setState(prev => ({ ...prev, view: 'gradebook', selectedCourse: course }));
@@ -886,6 +775,12 @@ export default function App() {
 
   const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Attendance', 'Class Activity'];
   const orderedColumns = categoryOrder.flatMap(category => groupedColumns[category] || []);
+  const gridTemplateColumns = `minmax(12rem, 1fr) ${orderedColumns.map(() => 'minmax(6rem, 0.8fr)').join(' ')} minmax(8rem, 0.9fr) minmax(8rem, 0.9fr)`;
+  const firstIndexByCategory = categoryOrder.reduce((acc, cat) => {
+    const idx = orderedColumns.findIndex(c => c.category === cat);
+    if (idx !== -1) acc[cat] = idx;
+    return acc;
+  }, {} as Record<string, number>);
 
   if (state.loading && state.view === 'login') {
     return (
@@ -1188,34 +1083,13 @@ export default function App() {
                 ))}
 
                 {/* Import Card */}
-                <div
-                  onDragEnter={handleDrag}
-                  onDragLeave={handleDrag}
-                  onDragOver={handleDrag}
-                  onDrop={handleDrop}
-                  className={`bg-white rounded-xl border-2 border-dashed ${
-                    dragActive ? 'border-slate-400 bg-slate-50' : 'border-slate-300'
-                  } shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center min-h-[200px] p-5`}
-                >
-                  {importing ? (
-                    <div className="flex flex-col items-center gap-3">
-                      <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
-                      <p className="text-sm font-medium text-slate-900">Importing data...</p>
-                    </div>
-                  ) : (
-                    <>
-                      <Upload className="w-10 h-10 text-slate-400 mb-3" />
-                      <h3 className="text-lg font-semibold text-slate-900 mb-1">Import Existing Data</h3>
-                      <p className="text-sm text-slate-500 text-center mb-3">
-                        Drag and drop Excel, CSV, or<br />Google Sheets files here
-                      </p>
-                      <button className="px-3 py-1.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-200 transition-colors">
-                        Browse Files
-                      </button>
-                    </>
-                  )}
+                <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center min-h-[200px] p-5">
+                  <div className="py-16 px-6 text-center">
+                    <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-4" />
+                    <h3 className="text-lg font-semibold text-slate-900 mb-2">Import feature removed</h3>
+                    <p className="text-sm text-slate-600 mb-4">CSV/Excel import has been disabled in this build.</p>
+                  </div>
                 </div>
-              </div>
             )}
           </main>
         </>
@@ -1295,26 +1169,7 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".csv,text/csv"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        await handleImportStudents(file);
-                        e.target.value = '';
-                      }
-                    }}
-                  />
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
-                  >
-                    <Upload className="w-4 h-4" />
-                    Import CSV
-                  </button>
+                  {/* Import functionality removed */}
                   <button
                     onClick={() => setShowAddStudentModal(true)}
                     className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
@@ -1342,11 +1197,7 @@ export default function App() {
                     {actionError}
                   </div>
                 )}
-                {importError && (
-                  <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
-                    {importError}
-                  </div>
-                )}
+                {/* import UI removed */}
                 {state.loading ? (
                   <div className="flex items-center justify-center h-full">
                     <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
@@ -1354,42 +1205,50 @@ export default function App() {
                 ) : (
                   <div className="flex-1 overflow-auto">
                     <div className="min-w-max">
-                      {/* Category Header Row */}
-                      <div className="sticky top-0 z-10 flex bg-slate-100 border-b-2 border-slate-200">
-                        <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200">
+                      {/* Category Header Row (grid so headers can span child columns) */}
+                      <div
+                        className="sticky top-0 z-10 bg-slate-100 border-b-2 border-slate-200"
+                        style={{ display: 'grid', gridTemplateColumns }}
+                      >
+                        <div className="px-4 py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200">
                           Student Name
                         </div>
-                        {categoryOrder.map(category => {
-                          const cols = groupedColumns[category] || [];
-                          if (cols.length === 0) return null;
+
+                        {orderedColumns.map((col, idx) => {
+                          const cat = col.category;
+                          const firstIdx = firstIndexByCategory[cat];
+                          if (firstIdx !== idx) return null;
+                          const span = (groupedColumns[cat] || []).length || 1;
                           return (
                             <div
-                              key={category}
-                              className="flex px-3 py-3 border-r border-slate-200 font-semibold text-slate-700 gap-px items-center"
+                              key={cat}
+                              style={{ gridColumn: `span ${span}` }}
+                              className="px-3 py-3 border-r border-slate-200 font-semibold text-slate-700 flex items-center"
                             >
                               <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 whitespace-nowrap">
-                                {CATEGORY_ICONS[category as GradeCategory]}
-                                <span className="text-sm">{category}</span>
-                                <span className="text-xs text-slate-500">({cols.length})</span>
+                                {CATEGORY_ICONS[cat as GradeCategory]}
+                                <span className="text-sm">{cat}</span>
+                                <span className="text-xs text-slate-500">({span})</span>
                               </div>
                             </div>
                           );
                         })}
-                        <div className="w-40 flex-shrink-0 px-3 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
+
+                        <div className="px-3 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
                           Raw (100)
                         </div>
-                        <div className="w-40 flex-shrink-0 px-3 py-3 font-semibold text-slate-600 bg-emerald-50 text-center whitespace-nowrap text-sm">
+                        <div className="px-3 py-3 font-semibold text-slate-600 bg-emerald-50 text-center whitespace-nowrap text-sm">
                           Adjusted (100)
                         </div>
                       </div>
 
-                      {/* Column Header Row with Max Marks */}
-                      <div className="sticky top-[52px] z-10 flex bg-white border-b-2 border-slate-200">
-                        <div className="w-52 flex-shrink-0 px-4 py-2 border-r border-slate-200 text-xs text-slate-600 text-center" />
+                      {/* Column Header Row with Max Marks (grid-aligned) */}
+                      <div className="sticky top-[52px] z-10 bg-white border-b-2 border-slate-200" style={{ display: 'grid', gridTemplateColumns }}>
+                        <div className="px-4 py-2 border-r border-slate-200 text-xs text-slate-600 text-center" />
                         {orderedColumns.map(col => (
                           <div
                             key={col.id}
-                            className="w-28 flex-shrink-0 px-2 py-2 border-r border-slate-200 text-center relative"
+                            className="px-2 py-2 border-r border-slate-200 text-center relative flex items-center justify-center"
                           >
                             <div className="flex items-center justify-center gap-1">
                               <div className="text-xs font-medium text-slate-900 mb-0.5 truncate">{col.name}</div>
@@ -1428,10 +1287,10 @@ export default function App() {
                             )}
                           </div>
                         ))}
-                        <div className="w-40 flex-shrink-0 px-3 py-3 border-r border-slate-200 text-xs text-slate-500 text-center whitespace-nowrap">
+                        <div className="px-3 py-3 border-r border-slate-200 text-xs text-slate-500 text-center whitespace-nowrap">
                           Weighted
                         </div>
-                        <div className="w-40 flex-shrink-0 px-3 py-3 text-xs text-emerald-600 text-center whitespace-nowrap">
+                        <div className="px-3 py-3 text-xs text-emerald-600 text-center whitespace-nowrap">
                           After Curve
                         </div>
                       </div>
@@ -1440,24 +1299,24 @@ export default function App() {
                       {state.students.map((student) => (
                         <div
                           key={student.id}
-                          className={`flex border-b border-slate-200 hover:bg-slate-50 transition-colors`}
+                          className="border-b border-slate-200 hover:bg-slate-50 transition-colors"
+                          style={{ display: 'grid', gridTemplateColumns }}
                         >
-                          <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 text-sm">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium text-slate-900 truncate">{student.name}</span>
-                              <button
-                                onClick={() => handleDeleteStudent(student)}
-                                className="text-slate-700 hover:text-rose-600"
-                                aria-label="Delete student"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
+                          <div className="px-4 py-3 border-r border-slate-200 text-sm flex items-center justify-between">
+                            <span className="font-medium text-slate-900 truncate">{student.name}</span>
+                            <button
+                              onClick={() => handleDeleteStudent(student)}
+                              className="text-slate-700 hover:text-rose-600"
+                              aria-label="Delete student"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
+
                           {orderedColumns.map(col => (
                             <div
                               key={col.id}
-                              className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
+                              className="border-r border-slate-200 flex items-center justify-center min-h-[50px]"
                             >
                               {editingCell === `${student.id}-${col.id}` ? (
                                 <input
@@ -1493,12 +1352,13 @@ export default function App() {
                               )}
                             </div>
                           ))}
-                          <div className="w-40 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]">
+
+                          <div className="border-r border-slate-200 flex items-center justify-center min-h-[50px]">
                             <span className="font-semibold text-slate-700 text-sm">
                               {calculateRawTotal(student.id)}
                             </span>
                           </div>
-                          <div className="w-40 flex-shrink-0 flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                          <div className="flex items-center justify-center bg-emerald-50 min-h-[50px]">
                             <span className="font-semibold text-emerald-700 text-sm">
                               {calculateAdjustedTotal(student.id)}
                             </span>
@@ -1507,8 +1367,8 @@ export default function App() {
                       ))}
 
                       {/* Add Student Row */}
-                      <div className="flex border-b border-slate-200 bg-slate-50">
-                        <div className="w-52 flex-shrink-0 px-3 py-3 border-r border-slate-200">
+                      <div className="border-b border-slate-200 bg-slate-50" style={{ display: 'grid', gridTemplateColumns }}>
+                        <div className="px-3 py-3 border-r border-slate-200">
                           <button
                             onClick={() => setShowAddStudentModal(true)}
                             className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 border border-dashed border-slate-300 text-slate-600 rounded-lg hover:bg-white hover:text-slate-900 transition-colors text-sm font-medium"
@@ -1520,15 +1380,15 @@ export default function App() {
                         {orderedColumns.map(col => (
                           <div
                             key={`add-${col.id}`}
-                            className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
+                            className="border-r border-slate-200 flex items-center justify-center min-h-[50px]"
                           >
                             <span className="text-xs text-slate-400">-</span>
                           </div>
                         ))}
-                        <div className="w-40 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]">
+                        <div className="border-r border-slate-200 flex items-center justify-center min-h-[50px]">
                           <span className="text-xs text-slate-400">-</span>
                         </div>
-                        <div className="w-40 flex-shrink-0 flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                        <div className="flex items-center justify-center bg-emerald-50 min-h-[50px]">
                           <span className="text-xs text-slate-400">-</span>
                         </div>
                       </div>
