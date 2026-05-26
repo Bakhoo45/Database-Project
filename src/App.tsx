@@ -19,13 +19,15 @@ import {
   Edit3,
   Save,
   TrendingUp,
+  Mail,
+  Lock,
 } from 'lucide-react';
 import { supabase, type Course, type Student, type GradeColumn, type Grade } from './lib/supabase';
 
 type GradeCategory = 'Assignment' | 'Quiz' | 'Project' | 'Attendance' | 'Class Activity';
 
 type AppState = {
-  view: 'dashboard' | 'gradebook';
+  view: 'dashboard' | 'gradebook' | 'login';
   selectedCourse: Course | null;
   courses: Course[];
   students: Student[];
@@ -36,7 +38,7 @@ type AppState = {
   bellCurveEnabled: boolean;
   targetMean: number;
   targetStdDev: number;
-  user: { email: string } | null;
+  user: { email: string; id: string } | null;
 };
 
 const CATEGORY_ICONS: Record<GradeCategory, React.ReactNode> = {
@@ -57,7 +59,7 @@ const CATEGORY_COLORS: Record<GradeCategory, string> = {
 
 export default function App() {
   const [state, setState] = useState<AppState>({
-    view: 'dashboard',
+    view: 'login',
     selectedCourse: null,
     courses: [],
     students: [],
@@ -87,19 +89,98 @@ export default function App() {
     maxMarks: 20,
   });
 
+  const [loginForm, setLoginForm] = useState({ email: '', password: '' });
+  const [signupForm, setSignupForm] = useState({ email: '', password: '', confirmPassword: '' });
+  const [isSignup, setIsSignup] = useState(false);
+  const [authError, setAuthError] = useState('');
+
   useEffect(() => {
-    initializeData();
+    checkAuth();
   }, []);
 
-  const initializeData = async () => {
+  const checkAuth = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      setState(prev => ({
+        ...prev,
+        user: { email: session.user.email || '', id: session.user.id },
+        view: 'dashboard',
+      }));
+      await loadCourses(session.user.id);
+    } else {
+      setState(prev => ({ ...prev, loading: false }));
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
     setState(prev => ({ ...prev, loading: true }));
 
-    // Mock user for demo
-    const mockUser = { email: 'teacher@university.edu' };
-    setState(prev => ({ ...prev, user: mockUser }));
+    if (isSignup) {
+      if (signupForm.password !== signupForm.confirmPassword) {
+        setAuthError('Passwords do not match');
+        setState(prev => ({ ...prev, loading: false }));
+        return;
+      }
+
+      const { error, data } = await supabase.auth.signUp({
+        email: signupForm.email,
+        password: signupForm.password,
+      });
+
+      if (error) {
+        setAuthError(error.message);
+        setState(prev => ({ ...prev, loading: false }));
+      } else if (data.user) {
+        setState(prev => ({
+          ...prev,
+          user: { email: data.user.email || '', id: data.user.id },
+          view: 'dashboard',
+        }));
+        await loadCourses(data.user.id);
+        setSignupForm({ email: '', password: '', confirmPassword: '' });
+      }
+    } else {
+      const { error, data } = await supabase.auth.signInWithPassword({
+        email: loginForm.email,
+        password: loginForm.password,
+      });
+
+      if (error) {
+        setAuthError(error.message);
+        setState(prev => ({ ...prev, loading: false }));
+      } else if (data.session?.user) {
+        setState(prev => ({
+          ...prev,
+          user: { email: data.session.user.email || '', id: data.session.user.id },
+          view: 'dashboard',
+        }));
+        await loadCourses(data.session.user.id);
+        setLoginForm({ email: '', password: '' });
+      }
+    }
+  };
+
+  const loadCourses = async (userId: string) => {
+    const { data: courses } = await supabase
+      .from('courses')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    setState(prev => ({ ...prev, courses: courses || [], loading: false }));
+  };
+
+  const initializeData = async () => {
+    if (!state.user) return;
+    setState(prev => ({ ...prev, loading: true }));
 
     // Fetch existing courses
-    const { data: courses } = await supabase.from('courses').select('*');
+    const { data: courses } = await supabase
+      .from('courses')
+      .select('*')
+      .eq('user_id', state.user.id);
 
     if (courses && courses.length > 0) {
       setState(prev => ({ ...prev, courses, loading: false }));
@@ -110,7 +191,7 @@ export default function App() {
         .insert({
           name: 'Database Systems 101',
           description: 'Introduction to database design and SQL',
-          user_id: '00000000-0000-0000-0000-000000000000',
+          user_id: state.user.id,
         })
         .select()
         .single();
@@ -269,14 +350,14 @@ export default function App() {
   };
 
   const handleAddCourse = async () => {
-    if (!newCourseName.trim()) return;
+    if (!newCourseName.trim() || !state.user) return;
 
     const { data: course } = await supabase
       .from('courses')
       .insert({
         name: newCourseName,
         description: '',
-        user_id: '00000000-0000-0000-0000-000000000000',
+        user_id: state.user.id,
       })
       .select()
       .single();
@@ -403,6 +484,125 @@ export default function App() {
 
   const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Attendance', 'Class Activity'];
 
+  if (state.loading && state.view === 'login') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
+          <p className="text-slate-600 font-medium">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.view === 'login') {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center px-4">
+        <div className="w-full max-w-md">
+          <div className="bg-white rounded-xl shadow-xl overflow-hidden">
+            <div className="h-2 bg-gradient-to-r from-slate-700 to-slate-500" />
+            <div className="p-8">
+              <div className="flex items-center justify-center mb-8">
+                <div className="w-12 h-12 rounded-lg bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center">
+                  <BookOpen className="w-6 h-6 text-white" />
+                </div>
+              </div>
+              <h1 className="text-2xl font-bold text-slate-900 text-center mb-2">Teacher's Gradebook</h1>
+              <p className="text-center text-slate-600 mb-6">Academic Management Portal</p>
+
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Email</label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-3 w-5 h-5 text-slate-400" />
+                    <input
+                      type="email"
+                      value={isSignup ? signupForm.email : loginForm.email}
+                      onChange={(e) =>
+                        isSignup
+                          ? setSignupForm({ ...signupForm, email: e.target.value })
+                          : setLoginForm({ ...loginForm, email: e.target.value })
+                      }
+                      placeholder="teacher@university.edu"
+                      className="w-full pl-10 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-3 w-5 h-5 text-slate-400" />
+                    <input
+                      type="password"
+                      value={isSignup ? signupForm.password : loginForm.password}
+                      onChange={(e) =>
+                        isSignup
+                          ? setSignupForm({ ...signupForm, password: e.target.value })
+                          : setLoginForm({ ...loginForm, password: e.target.value })
+                      }
+                      placeholder="Enter password"
+                      className="w-full pl-10 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                      required
+                    />
+                  </div>
+                </div>
+
+                {isSignup && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Confirm Password</label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-3 w-5 h-5 text-slate-400" />
+                      <input
+                        type="password"
+                        value={signupForm.confirmPassword}
+                        onChange={(e) => setSignupForm({ ...signupForm, confirmPassword: e.target.value })}
+                        placeholder="Confirm password"
+                        className="w-full pl-10 pr-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {authError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-sm rounded-lg">
+                    {authError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={state.loading}
+                  className="w-full py-2.5 bg-gradient-to-r from-slate-800 to-slate-900 text-white font-semibold rounded-lg hover:from-slate-900 hover:to-slate-950 transition-all disabled:opacity-50 disabled:cursor-not-allowed mt-6"
+                >
+                  {state.loading ? (
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto" />
+                  ) : isSignup ? (
+                    'Create Account'
+                  ) : (
+                    'Sign In'
+                  )}
+                </button>
+              </form>
+
+              <button
+                onClick={() => {
+                  setIsSignup(!isSignup);
+                  setAuthError('');
+                }}
+                className="w-full mt-4 text-center text-sm text-slate-600 hover:text-slate-900 transition-colors"
+              >
+                {isSignup ? 'Already have an account? Sign in' : 'Need an account? Sign up'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (state.loading && state.view === 'dashboard') {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -459,7 +659,14 @@ export default function App() {
                             {state.user?.email || 'teacher@university.edu'}
                           </p>
                         </div>
-                        <button className="w-full flex items-center gap-2 px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 transition-colors">
+                        <button
+                          onClick={async () => {
+                            await supabase.auth.signOut();
+                            setState(prev => ({ ...prev, user: null, view: 'login', courses: [] }));
+                            setShowProfileMenu(false);
+                          }}
+                          className="w-full flex items-center gap-2 px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+                        >
                           <LogOut className="w-4 h-4" />
                           Sign out
                         </button>
@@ -473,77 +680,88 @@ export default function App() {
 
           {/* Main Content */}
           <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            {/* Stats Bar */}
-            <div className="flex items-center gap-4 mb-6">
-              <div className="flex items-center gap-2 px-4 py-2 bg-white rounded-lg border border-slate-200">
-                <BookOpen className="w-4 h-4 text-slate-600" />
-                <span className="text-sm font-medium text-slate-900">{state.courses.length} Courses</span>
-              </div>
+            <div className="mb-8">
+              <h2 className="text-2xl font-bold text-slate-900 mb-2">My Courses</h2>
+              <p className="text-slate-600">Manage your courses and student grades</p>
             </div>
 
-            {/* Course Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-              {state.courses.map(course => (
-                <div
-                  key={course.id}
-                  className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all hover:border-slate-300 overflow-hidden"
+            {state.courses.length === 0 ? (
+              <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 py-16 px-6 text-center">
+                <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-4" />
+                <h3 className="text-lg font-semibold text-slate-900 mb-2">No courses yet</h3>
+                <p className="text-slate-600 mb-4">Create your first course to get started with managing grades</p>
+                <button
+                  onClick={() => setShowAddCourseModal(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
                 >
-                  <div className="h-2 bg-gradient-to-r from-slate-700 to-slate-500" />
-                  <div className="p-5">
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center">
-                        <BookOpen className="w-5 h-5 text-slate-600" />
-                      </div>
-                    </div>
-                    <h3 className="text-lg font-semibold text-slate-900 mb-1">{course.name}</h3>
-                    <p className="text-sm text-slate-500 mb-4 line-clamp-2">
-                      {course.description || 'No description provided'}
-                    </p>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 text-sm text-slate-600">
-                        <Users className="w-4 h-4" />
-                        <span>Students enrolled</span>
-                      </div>
-                      <button
-                        onClick={() => navigateToGradebook(course)}
-                        className="px-3 py-1.5 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors"
-                      >
-                        View Gradebook
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              {/* Import Card */}
-              <div
-                onDragEnter={handleDrag}
-                onDragLeave={handleDrag}
-                onDragOver={handleDrag}
-                onDrop={handleDrop}
-                className={`bg-white rounded-xl border-2 border-dashed ${
-                  dragActive ? 'border-slate-400 bg-slate-50' : 'border-slate-300'
-                } shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center min-h-[200px] p-5`}
-              >
-                {importing ? (
-                  <div className="flex flex-col items-center gap-3">
-                    <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
-                    <p className="text-sm font-medium text-slate-900">Importing data...</p>
-                  </div>
-                ) : (
-                  <>
-                    <Upload className="w-10 h-10 text-slate-400 mb-3" />
-                    <h3 className="text-lg font-semibold text-slate-900 mb-1">Import Existing Data</h3>
-                    <p className="text-sm text-slate-500 text-center mb-3">
-                      Drag and drop Excel, CSV, or<br />Google Sheets files here
-                    </p>
-                    <button className="px-3 py-1.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-200 transition-colors">
-                      Browse Files
-                    </button>
-                  </>
-                )}
+                  <Plus className="w-4 h-4" />
+                  Create Course
+                </button>
               </div>
-            </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {state.courses.map(course => (
+                  <div
+                    key={course.id}
+                    className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all hover:border-slate-300 overflow-hidden"
+                  >
+                    <div className="h-2 bg-gradient-to-r from-slate-700 to-slate-500" />
+                    <div className="p-5">
+                      <div className="flex items-start justify-between mb-3">
+                        <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center">
+                          <BookOpen className="w-5 h-5 text-slate-600" />
+                        </div>
+                      </div>
+                      <h3 className="text-lg font-semibold text-slate-900 mb-1">{course.name}</h3>
+                      <p className="text-sm text-slate-500 mb-4 line-clamp-2">
+                        {course.description || 'No description provided'}
+                      </p>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 text-sm text-slate-600">
+                          <Users className="w-4 h-4" />
+                          <span>Students enrolled</span>
+                        </div>
+                        <button
+                          onClick={() => navigateToGradebook(course)}
+                          className="px-3 py-1.5 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors"
+                        >
+                          View Gradebook
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {/* Import Card */}
+                <div
+                  onDragEnter={handleDrag}
+                  onDragLeave={handleDrag}
+                  onDragOver={handleDrag}
+                  onDrop={handleDrop}
+                  className={`bg-white rounded-xl border-2 border-dashed ${
+                    dragActive ? 'border-slate-400 bg-slate-50' : 'border-slate-300'
+                  } shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center min-h-[200px] p-5`}
+                >
+                  {importing ? (
+                    <div className="flex flex-col items-center gap-3">
+                      <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
+                      <p className="text-sm font-medium text-slate-900">Importing data...</p>
+                    </div>
+                  ) : (
+                    <>
+                      <Upload className="w-10 h-10 text-slate-400 mb-3" />
+                      <h3 className="text-lg font-semibold text-slate-900 mb-1">Import Existing Data</h3>
+                      <p className="text-sm text-slate-500 text-center mb-3">
+                        Drag and drop Excel, CSV, or<br />Google Sheets files here
+                      </p>
+                      <button className="px-3 py-1.5 bg-slate-100 text-slate-700 text-sm font-medium rounded-lg hover:bg-slate-200 transition-colors">
+                        Browse Files
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </main>
         </>
       )}
