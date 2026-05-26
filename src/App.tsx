@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BookOpen,
   Plus,
@@ -75,6 +75,7 @@ export default function App() {
 
   const [showAddCourseModal, setShowAddCourseModal] = useState(false);
   const [showAddColumnModal, setShowAddColumnModal] = useState(false);
+  const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [editingCell, setEditingCell] = useState<string | null>(null);
@@ -88,6 +89,9 @@ export default function App() {
     category: 'Assignment' as GradeCategory,
     maxMarks: 20,
   });
+  const [newStudent, setNewStudent] = useState({ name: '', email: '' });
+  const [importError, setImportError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [signupForm, setSignupForm] = useState({ email: '', password: '', confirmPassword: '' });
@@ -405,6 +409,124 @@ export default function App() {
 
       setShowAddColumnModal(false);
       setNewColumn({ name: '', category: 'Assignment', maxMarks: 20 });
+    }
+  };
+
+  const handleAddStudent = async () => {
+    if (!state.selectedCourse || !newStudent.name.trim()) return;
+
+    const { data: student } = await supabase
+      .from('students')
+      .insert({
+        name: newStudent.name.trim(),
+        email: newStudent.email.trim() || null,
+        course_id: state.selectedCourse.id,
+      })
+      .select()
+      .single();
+
+    if (student) {
+      if (state.gradeColumns.length > 0) {
+        const newGrades: Omit<Grade, 'id' | 'created_at' | 'updated_at'>[] = state.gradeColumns.map(col => ({
+          student_id: student.id,
+          column_id: col.id,
+          score: 0,
+        }));
+
+        const { data: grades } = await supabase.from('grades').insert(newGrades).select();
+
+        if (grades) {
+          setState(prev => ({
+            ...prev,
+            students: [...prev.students, student],
+            grades: [...prev.grades, ...grades],
+          }));
+        } else {
+          setState(prev => ({ ...prev, students: [...prev.students, student] }));
+        }
+      } else {
+        setState(prev => ({ ...prev, students: [...prev.students, student] }));
+      }
+
+      setShowAddStudentModal(false);
+      setNewStudent({ name: '', email: '' });
+    }
+  };
+
+  const parseCsv = (content: string) => {
+    const lines = content
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(Boolean);
+
+    if (lines.length === 0) return [];
+
+    const headers = lines[0]
+      .split(',')
+      .map(h => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+
+    const nameIndex = headers.findIndex(h => h === 'name' || h === 'student name');
+    const emailIndex = headers.findIndex(h => h === 'email' || h === 'student email');
+
+    if (nameIndex === -1) {
+      return [];
+    }
+
+    return lines.slice(1).map(line => {
+      const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
+      return {
+        name: cols[nameIndex] || '',
+        email: emailIndex !== -1 ? (cols[emailIndex] || '') : '',
+      };
+    }).filter(row => row.name.trim().length > 0);
+  };
+
+  const handleImportStudents = async (file: File) => {
+    if (!state.selectedCourse) return;
+    setImportError('');
+
+    const text = await file.text();
+    const rows = parseCsv(text);
+
+    if (rows.length === 0) {
+      setImportError('CSV must include a "name" or "student name" column.');
+      return;
+    }
+
+    const { data: students } = await supabase
+      .from('students')
+      .insert(
+        rows.map(row => ({
+          name: row.name.trim(),
+          email: row.email.trim() || null,
+          course_id: state.selectedCourse!.id,
+        }))
+      )
+      .select();
+
+    if (students && students.length > 0) {
+      if (state.gradeColumns.length > 0) {
+        const newGrades: Omit<Grade, 'id' | 'created_at' | 'updated_at'>[] = [];
+        students.forEach(student => {
+          state.gradeColumns.forEach(col => {
+            newGrades.push({
+              student_id: student.id,
+              column_id: col.id,
+              score: 0,
+            });
+          });
+        });
+
+        const { data: grades } = await supabase.from('grades').insert(newGrades).select();
+
+        setState(prev => ({
+          ...prev,
+          students: [...prev.students, ...students],
+          grades: grades ? [...prev.grades, ...grades] : prev.grades,
+        }));
+      } else {
+        setState(prev => ({ ...prev, students: [...prev.students, ...students] }));
+      }
     }
   };
 
@@ -829,13 +951,42 @@ export default function App() {
                   <h1 className="text-xl font-semibold text-slate-900 truncate">{state.selectedCourse.name}</h1>
                 </div>
 
-                <button
-                  onClick={() => setShowAddColumnModal(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm whitespace-nowrap flex-shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  Add Column
-                </button>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        await handleImportStudents(file);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
+                  >
+                    <Upload className="w-4 h-4" />
+                    Import CSV
+                  </button>
+                  <button
+                    onClick={() => setShowAddStudentModal(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
+                  >
+                    <User className="w-4 h-4" />
+                    Add Student
+                  </button>
+                  <button
+                    onClick={() => setShowAddColumnModal(true)}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium text-sm whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Column
+                  </button>
+                </div>
               </div>
             </header>
 
@@ -843,6 +994,11 @@ export default function App() {
             <div className="flex-1 flex min-w-0 overflow-hidden">
               {/* Table Container */}
               <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white">
+                {importError && (
+                  <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
+                    {importError}
+                  </div>
+                )}
                 {state.loading ? (
                   <div className="flex items-center justify-center h-full">
                     <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
@@ -900,6 +1056,46 @@ export default function App() {
                         </div>
                         <div className="w-40 flex-shrink-0 px-3 py-3 text-xs text-emerald-600 text-center whitespace-nowrap">
                           After Curve
+                        </div>
+                      </div>
+
+                      {/* Inline Add Student Row */}
+                      <div className="flex border-b border-slate-200 bg-slate-50">
+                        <div className="w-52 flex-shrink-0 px-3 py-2 border-r border-slate-200">
+                          <input
+                            type="text"
+                            value={newStudent.name}
+                            onChange={e => setNewStudent({ ...newStudent, name: e.target.value })}
+                            placeholder="Student name"
+                            className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                          />
+                          <input
+                            type="email"
+                            value={newStudent.email}
+                            onChange={e => setNewStudent({ ...newStudent, email: e.target.value })}
+                            placeholder="Email (optional)"
+                            className="w-full mt-2 px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                          />
+                          <button
+                            onClick={handleAddStudent}
+                            className="mt-2 w-full px-2 py-1.5 bg-slate-900 text-white rounded text-xs font-medium hover:bg-slate-800 transition-colors"
+                          >
+                            Add Student
+                          </button>
+                        </div>
+                        {state.gradeColumns.map(col => (
+                          <div
+                            key={`add-${col.id}`}
+                            className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
+                          >
+                            <span className="text-xs text-slate-400">0</span>
+                          </div>
+                        ))}
+                        <div className="w-40 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]">
+                          <span className="text-xs text-slate-400">0</span>
+                        </div>
+                        <div className="w-40 flex-shrink-0 flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                          <span className="text-xs text-slate-400">0</span>
                         </div>
                       </div>
 
@@ -1206,6 +1402,63 @@ export default function App() {
                 className="px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
               >
                 Add Column
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Student Modal */}
+      {showAddStudentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-semibold text-slate-900">Add Student</h2>
+              <button
+                onClick={() => setShowAddStudentModal(false)}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Student Name
+                </label>
+                <input
+                  type="text"
+                  value={newStudent.name}
+                  onChange={e => setNewStudent({ ...newStudent, name: e.target.value })}
+                  placeholder="e.g., Jane Smith"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Email (optional)
+                </label>
+                <input
+                  type="email"
+                  value={newStudent.email}
+                  onChange={e => setNewStudent({ ...newStudent, email: e.target.value })}
+                  placeholder="student@school.edu"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <button
+                onClick={() => setShowAddStudentModal(false)}
+                className="px-4 py-2 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleAddStudent}
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
+              >
+                Add Student
               </button>
             </div>
           </div>
