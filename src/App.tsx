@@ -133,6 +133,22 @@ export default function App() {
     checkAuth();
   }, []);
 
+  useEffect(() => {
+    if (!columnMenuOpenId) return;
+
+    const handleClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('[data-column-menu]')) return;
+      setColumnMenuOpenId(null);
+    };
+
+    document.addEventListener('click', handleClick, true);
+    return () => {
+      document.removeEventListener('click', handleClick, true);
+    };
+  }, [columnMenuOpenId]);
+
   const checkAuth = async () => {
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
@@ -869,6 +885,7 @@ export default function App() {
   }, {} as Record<string, GradeColumn[]>);
 
   const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Attendance', 'Class Activity'];
+  const orderedColumns = categoryOrder.flatMap(category => groupedColumns[category] || []);
 
   if (state.loading && state.view === 'login') {
     return (
@@ -1368,10 +1385,8 @@ export default function App() {
 
                       {/* Column Header Row with Max Marks */}
                       <div className="sticky top-[52px] z-10 flex bg-white border-b-2 border-slate-200">
-                        <div className="w-52 flex-shrink-0 px-4 py-2 border-r border-slate-200 text-xs text-slate-600 text-center">
-                          <span className="text-slate-400">Click to edit</span>
-                        </div>
-                        {state.gradeColumns.map(col => (
+                        <div className="w-52 flex-shrink-0 px-4 py-2 border-r border-slate-200 text-xs text-slate-600 text-center" />
+                        {orderedColumns.map(col => (
                           <div
                             key={col.id}
                             className="w-28 flex-shrink-0 px-2 py-2 border-r border-slate-200 text-center relative"
@@ -1380,8 +1395,9 @@ export default function App() {
                               <div className="text-xs font-medium text-slate-900 mb-0.5 truncate">{col.name}</div>
                               <button
                                 onClick={() => setColumnMenuOpenId(prev => (prev === col.id ? null : col.id))}
-                                className="text-slate-400 hover:text-slate-600"
+                                className="text-slate-700 hover:text-slate-900"
                                 aria-label="Column actions"
+                                data-column-menu
                               >
                                 <MoreVertical className="w-3.5 h-3.5" />
                               </button>
@@ -1390,7 +1406,10 @@ export default function App() {
                               Max: {col.max_marks}
                             </div>
                             {columnMenuOpenId === col.id && (
-                              <div className="absolute right-2 top-8 z-20 w-36 bg-white border border-slate-200 rounded-lg shadow-lg text-left">
+                              <div
+                                className="absolute right-2 top-8 z-20 w-36 bg-white border border-slate-200 rounded-lg shadow-lg text-left"
+                                data-column-menu
+                              >
                                 <button
                                   onClick={() => openEditColumn(col)}
                                   className="w-full px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
@@ -1428,14 +1447,14 @@ export default function App() {
                               <span className="font-medium text-slate-900 truncate">{student.name}</span>
                               <button
                                 onClick={() => handleDeleteStudent(student)}
-                                className="text-slate-400 hover:text-rose-600"
+                                className="text-slate-700 hover:text-rose-600"
                                 aria-label="Delete student"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
                           </div>
-                          {state.gradeColumns.map(col => (
+                          {orderedColumns.map(col => (
                             <div
                               key={col.id}
                               className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
@@ -1469,7 +1488,7 @@ export default function App() {
                                   <span className="text-slate-900 font-medium text-sm">
                                     {getGradeForCell(student.id, col.id)}
                                   </span>
-                                  <Edit3 className="w-3 h-3 text-slate-300 group-hover:text-slate-500 transition-colors" />
+                                  <Edit3 className="w-3 h-3 text-slate-500 group-hover:text-slate-700 transition-colors" />
                                 </button>
                               )}
                             </div>
@@ -1498,7 +1517,7 @@ export default function App() {
                             Add Student
                           </button>
                         </div>
-                        {state.gradeColumns.map(col => (
+                        {orderedColumns.map(col => (
                           <div
                             key={`add-${col.id}`}
                             className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
