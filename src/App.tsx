@@ -16,6 +16,8 @@ import {
   X,
   Loader2,
   Edit3,
+  MoreVertical,
+  Trash2,
   TrendingUp,
   Mail,
   Lock,
@@ -23,6 +25,14 @@ import {
 import { supabase, type Course, type Student, type GradeColumn, type Grade } from './lib/supabase';
 
 type GradeCategory = 'Assignment' | 'Quiz' | 'Project' | 'Attendance' | 'Class Activity';
+
+type ConfirmAction = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  tone?: 'danger' | 'default';
+  onConfirm: () => Promise<void> | void;
+};
 
 type AppState = {
   view: 'dashboard' | 'gradebook' | 'analytics' | 'login';
@@ -93,6 +103,11 @@ export default function App() {
   const [successToast, setSuccessToast] = useState('');
   const toastTimeoutRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [columnMenuOpenId, setColumnMenuOpenId] = useState<string | null>(null);
+  const [showEditColumnModal, setShowEditColumnModal] = useState(false);
+  const [editColumn, setEditColumn] = useState<GradeColumn | null>(null);
+  const [editColumnMaxMarks, setEditColumnMaxMarks] = useState('');
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
   const [signupForm, setSignupForm] = useState({ email: '', password: '', confirmPassword: '' });
@@ -108,6 +123,10 @@ export default function App() {
     toastTimeoutRef.current = window.setTimeout(() => {
       setSuccessToast('');
     }, 2400);
+  };
+
+  const openConfirm = (action: ConfirmAction) => {
+    setConfirmAction(action);
   };
 
   useEffect(() => {
@@ -697,6 +716,112 @@ export default function App() {
     setEditingCell(null);
   };
 
+  const openEditColumn = (column: GradeColumn) => {
+    setEditColumn(column);
+    setEditColumnMaxMarks(String(column.max_marks));
+    setShowEditColumnModal(true);
+    setColumnMenuOpenId(null);
+  };
+
+  const handleUpdateColumn = async () => {
+    if (!editColumn || !state.selectedCourse) return;
+    setActionError('');
+    const parsedMaxMarks = Number(editColumnMaxMarks);
+    if (!editColumn.name.trim()) {
+      setActionError('Column name is required.');
+      return;
+    }
+    if (!editColumnMaxMarks.trim() || Number.isNaN(parsedMaxMarks) || parsedMaxMarks <= 0) {
+      setActionError('Max marks must be greater than 0.');
+      return;
+    }
+
+    const { data: updatedColumn, error } = await supabase
+      .from('grade_columns')
+      .update({
+        name: editColumn.name.trim(),
+        category: editColumn.category,
+        max_marks: parsedMaxMarks,
+      })
+      .eq('id', editColumn.id)
+      .select()
+      .single();
+
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+
+    if (updatedColumn) {
+      setState(prev => ({
+        ...prev,
+        gradeColumns: prev.gradeColumns.map(col => col.id === updatedColumn.id ? updatedColumn : col),
+      }));
+      setShowEditColumnModal(false);
+      setEditColumn(null);
+      showToast('Column updated.');
+    }
+  };
+
+  const handleDeleteColumn = async (column: GradeColumn) => {
+    if (!state.selectedCourse) return;
+    setActionError('');
+    openConfirm({
+      title: 'Delete column',
+      message: `Delete column "${column.name}"? This will remove all related grades.`,
+      confirmLabel: 'Delete column',
+      tone: 'danger',
+      onConfirm: async () => {
+        const { error } = await supabase
+          .from('grade_columns')
+          .delete()
+          .eq('id', column.id);
+
+        if (error) {
+          setActionError(error.message);
+          return;
+        }
+
+        setState(prev => ({
+          ...prev,
+          gradeColumns: prev.gradeColumns.filter(col => col.id !== column.id),
+          grades: prev.grades.filter(g => g.column_id !== column.id),
+        }));
+        setColumnMenuOpenId(null);
+        showToast('Column deleted.');
+      },
+    });
+  };
+
+  const handleDeleteStudent = async (student: Student) => {
+    if (!state.selectedCourse) return;
+    setActionError('');
+    openConfirm({
+      title: 'Delete student',
+      message: `Delete student "${student.name}"? This will remove all related grades.`,
+      confirmLabel: 'Delete student',
+      tone: 'danger',
+      onConfirm: async () => {
+        const { error } = await supabase
+          .from('students')
+          .delete()
+          .eq('id', student.id);
+
+        if (error) {
+          setActionError(error.message);
+          return;
+        }
+
+        setState(prev => ({
+          ...prev,
+          students: prev.students.filter(s => s.id !== student.id),
+          grades: prev.grades.filter(g => g.student_id !== student.id),
+        }));
+        showToast('Student deleted.');
+      },
+    });
+  };
+
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -881,6 +1006,46 @@ export default function App() {
         <div className="fixed top-4 right-4 z-50">
           <div className="px-4 py-3 bg-emerald-600 text-white text-sm font-medium rounded-lg shadow-lg">
             {successToast}
+          </div>
+        </div>
+      )}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-semibold text-slate-900">{confirmAction.title}</h2>
+              <button
+                onClick={() => setConfirmAction(null)}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-6 py-5">
+              <p className="text-sm text-slate-600">{confirmAction.message}</p>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <button
+                onClick={() => setConfirmAction(null)}
+                className="px-4 py-2 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  const action = confirmAction;
+                  setConfirmAction(null);
+                  await action.onConfirm();
+                }}
+                className={`px-4 py-2 rounded-lg transition-colors font-medium text-white ${
+                  confirmAction.tone === 'danger'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-slate-900 hover:bg-slate-800'
+                }`}
+              >
+                {confirmAction.confirmLabel}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1209,12 +1374,39 @@ export default function App() {
                         {state.gradeColumns.map(col => (
                           <div
                             key={col.id}
-                            className="w-28 flex-shrink-0 px-2 py-2 border-r border-slate-200 text-center"
+                            className="w-28 flex-shrink-0 px-2 py-2 border-r border-slate-200 text-center relative"
                           >
-                            <div className="text-xs font-medium text-slate-900 mb-0.5 truncate">{col.name}</div>
+                            <div className="flex items-center justify-center gap-1">
+                              <div className="text-xs font-medium text-slate-900 mb-0.5 truncate">{col.name}</div>
+                              <button
+                                onClick={() => setColumnMenuOpenId(prev => (prev === col.id ? null : col.id))}
+                                className="text-slate-400 hover:text-slate-600"
+                                aria-label="Column actions"
+                              >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                             <div className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs font-medium border ${CATEGORY_COLORS[col.category]}`}>
                               Max: {col.max_marks}
                             </div>
+                            {columnMenuOpenId === col.id && (
+                              <div className="absolute right-2 top-8 z-20 w-36 bg-white border border-slate-200 rounded-lg shadow-lg text-left">
+                                <button
+                                  onClick={() => openEditColumn(col)}
+                                  className="w-full px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                  Edit
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteColumn(col)}
+                                  className="w-full px-3 py-2 text-sm text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                  Delete
+                                </button>
+                              </div>
+                            )}
                           </div>
                         ))}
                         <div className="w-40 flex-shrink-0 px-3 py-3 border-r border-slate-200 text-xs text-slate-500 text-center whitespace-nowrap">
@@ -1225,47 +1417,23 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Inline Add Student Row */}
-                      <div className="flex border-b border-slate-200 bg-slate-50">
-                        <div className="w-52 flex-shrink-0 px-3 py-2 border-r border-slate-200">
-                          <input
-                            type="text"
-                            value={newStudent.name}
-                            onChange={e => setNewStudent({ name: e.target.value, email: '' })}
-                            placeholder="Student name"
-                            className="w-full px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
-                          />
-                          <button
-                            onClick={handleAddStudent}
-                            className="mt-2 w-full px-2 py-1.5 bg-slate-900 text-white rounded text-xs font-medium hover:bg-slate-800 transition-colors"
-                          >
-                            Add Student
-                          </button>
-                        </div>
-                        {state.gradeColumns.map(col => (
-                          <div
-                            key={`add-${col.id}`}
-                            className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
-                          >
-                            <span className="text-xs text-slate-400">0</span>
-                          </div>
-                        ))}
-                        <div className="w-40 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]">
-                          <span className="text-xs text-slate-400">0</span>
-                        </div>
-                        <div className="w-40 flex-shrink-0 flex items-center justify-center bg-emerald-50 min-h-[50px]">
-                          <span className="text-xs text-slate-400">0</span>
-                        </div>
-                      </div>
-
                       {/* Student Rows */}
                       {state.students.map((student) => (
                         <div
                           key={student.id}
                           className={`flex border-b border-slate-200 hover:bg-slate-50 transition-colors`}
                         >
-                          <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 font-medium text-slate-900 text-sm">
-                            {student.name}
+                          <div className="w-52 flex-shrink-0 px-4 py-3 border-r border-slate-200 text-sm">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-slate-900 truncate">{student.name}</span>
+                              <button
+                                onClick={() => handleDeleteStudent(student)}
+                                className="text-slate-400 hover:text-rose-600"
+                                aria-label="Delete student"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           </div>
                           {state.gradeColumns.map(col => (
                             <div
@@ -1318,6 +1486,33 @@ export default function App() {
                           </div>
                         </div>
                       ))}
+
+                      {/* Add Student Row */}
+                      <div className="flex border-b border-slate-200 bg-slate-50">
+                        <div className="w-52 flex-shrink-0 px-3 py-3 border-r border-slate-200">
+                          <button
+                            onClick={() => setShowAddStudentModal(true)}
+                            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 border border-dashed border-slate-300 text-slate-600 rounded-lg hover:bg-white hover:text-slate-900 transition-colors text-sm font-medium"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Add Student
+                          </button>
+                        </div>
+                        {state.gradeColumns.map(col => (
+                          <div
+                            key={`add-${col.id}`}
+                            className="w-28 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]"
+                          >
+                            <span className="text-xs text-slate-400">-</span>
+                          </div>
+                        ))}
+                        <div className="w-40 flex-shrink-0 border-r border-slate-200 flex items-center justify-center min-h-[50px]">
+                          <span className="text-xs text-slate-400">-</span>
+                        </div>
+                        <div className="w-40 flex-shrink-0 flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                          <span className="text-xs text-slate-400">-</span>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1657,6 +1852,82 @@ export default function App() {
                 className="px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
               >
                 Add Column
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Column Modal */}
+      {showEditColumnModal && editColumn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-semibold text-slate-900">Edit Column</h2>
+              <button
+                onClick={() => {
+                  setShowEditColumnModal(false);
+                  setEditColumn(null);
+                }}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Column Name
+                </label>
+                <input
+                  type="text"
+                  value={editColumn.name}
+                  onChange={e => setEditColumn({ ...editColumn, name: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Category
+                </label>
+                <select
+                  value={editColumn.category}
+                  onChange={e => setEditColumn({ ...editColumn, category: e.target.value as GradeCategory })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                >
+                  {categoryOrder.map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Max Marks
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={editColumnMaxMarks}
+                  onChange={e => setEditColumnMaxMarks(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <button
+                onClick={() => {
+                  setShowEditColumnModal(false);
+                  setEditColumn(null);
+                }}
+                className="px-4 py-2 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleUpdateColumn}
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
+              >
+                Save Changes
               </button>
             </div>
           </div>
