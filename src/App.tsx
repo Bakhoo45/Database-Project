@@ -84,6 +84,7 @@ export default function App() {
   const [showAddColumnModal, setShowAddColumnModal] = useState(false);
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [courseMenuOpenId, setCourseMenuOpenId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [editingCell, setEditingCell] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<string>('');
@@ -104,6 +105,9 @@ export default function App() {
   const [showEditColumnModal, setShowEditColumnModal] = useState(false);
   const [editColumn, setEditColumn] = useState<GradeColumn | null>(null);
   const [editColumnMaxMarks, setEditColumnMaxMarks] = useState('');
+  const [showEditCourseModal, setShowEditCourseModal] = useState(false);
+  const [editCourse, setEditCourse] = useState<Course | null>(null);
+  const [editCourseName, setEditCourseName] = useState('');
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
@@ -145,6 +149,22 @@ export default function App() {
       document.removeEventListener('click', handleClick, true);
     };
   }, [columnMenuOpenId]);
+
+  useEffect(() => {
+    if (!courseMenuOpenId) return;
+
+    const handleClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest('[data-course-menu]')) return;
+      setCourseMenuOpenId(null);
+    };
+
+    document.addEventListener('click', handleClick, true);
+    return () => {
+      document.removeEventListener('click', handleClick, true);
+    };
+  }, [courseMenuOpenId]);
 
   const checkAuth = async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -444,6 +464,77 @@ export default function App() {
       setNewCourseName('');
       showToast('Course created.');
     }
+  };
+
+  const openEditCourse = (course: Course) => {
+    setEditCourse(course);
+    setEditCourseName(course.name);
+    setShowEditCourseModal(true);
+    setCourseMenuOpenId(null);
+  };
+
+  const handleUpdateCourse = async () => {
+    if (!editCourse) return;
+    setActionError('');
+
+    const trimmedName = editCourseName.trim();
+    if (!trimmedName) {
+      setActionError('Course name is required.');
+      return;
+    }
+
+    const { data: updatedCourse, error } = await supabase
+      .from('courses')
+      .update({ name: trimmedName })
+      .eq('id', editCourse.id)
+      .select()
+      .single();
+
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+
+    if (updatedCourse) {
+      setState(prev => ({
+        ...prev,
+        courses: prev.courses.map(course => (course.id === updatedCourse.id ? updatedCourse : course)),
+        selectedCourse: prev.selectedCourse?.id === updatedCourse.id ? updatedCourse : prev.selectedCourse,
+      }));
+      setShowEditCourseModal(false);
+      setEditCourse(null);
+      showToast('Gradebook name updated.');
+    }
+  };
+
+  const handleDeleteCourse = async (course: Course) => {
+    setActionError('');
+    openConfirm({
+      title: 'Delete gradebook',
+      message: `Delete gradebook "${course.name}"? This will remove the course, students, columns, and grades.`,
+      confirmLabel: 'Delete gradebook',
+      tone: 'danger',
+      onConfirm: async () => {
+        const { error } = await supabase.from('courses').delete().eq('id', course.id);
+
+        if (error) {
+          setActionError(error.message);
+          return;
+        }
+
+        setState(prev => {
+          const nextSelectedCourse = prev.selectedCourse?.id === course.id ? null : prev.selectedCourse;
+          return {
+            ...prev,
+            courses: prev.courses.filter(item => item.id !== course.id),
+            selectedCourse: nextSelectedCourse,
+            view: prev.selectedCourse?.id === course.id ? 'dashboard' : prev.view,
+          };
+        });
+        setCourseMenuOpenId(null);
+        showToast('Gradebook deleted.');
+      },
+    });
   };
 
   const handleAddColumn = async () => {
@@ -775,7 +866,7 @@ export default function App() {
 
   const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Attendance', 'Class Activity'];
   const orderedColumns = categoryOrder.flatMap(category => groupedColumns[category] || []);
-  const gridTemplateColumns = `minmax(12rem, 1fr) ${orderedColumns.map(() => 'minmax(6rem, 0.8fr)').join(' ')} minmax(8rem, 0.9fr) minmax(8rem, 0.9fr)`;
+  const gridTemplateColumns = `minmax(13rem, 1.35fr) ${orderedColumns.map(() => 'minmax(7rem, 1fr)').join(' ')} minmax(10rem, 0.95fr) minmax(10rem, 0.95fr)`;
   const firstIndexByCategory = categoryOrder.reduce((acc, cat) => {
     const idx = orderedColumns.findIndex(c => c.category === cat);
     if (idx !== -1) acc[cat] = idx;
@@ -1056,10 +1147,41 @@ export default function App() {
                     className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-all hover:border-slate-300 overflow-hidden"
                   >
                     <div className="h-2 bg-gradient-to-r from-slate-700 to-slate-500" />
-                    <div className="p-5">
-                      <div className="flex items-start justify-between mb-3">
+                    <div className="p-6">
+                      <div className="flex items-start justify-between gap-3 mb-4">
                         <div className="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center">
                           <BookOpen className="w-5 h-5 text-slate-600" />
+                        </div>
+                        <div className="relative">
+                          <button
+                            onClick={() => setCourseMenuOpenId(prev => (prev === course.id ? null : course.id))}
+                            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+                            aria-label="Course actions"
+                            data-course-menu
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                          {courseMenuOpenId === course.id && (
+                            <div
+                              className="absolute right-0 mt-2 w-40 bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden z-20"
+                              data-course-menu
+                            >
+                              <button
+                                onClick={() => openEditCourse(course)}
+                                className="w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                              >
+                                <Edit3 className="w-4 h-4" />
+                                Edit name
+                              </button>
+                              <button
+                                onClick={() => handleDeleteCourse(course)}
+                                className="w-full px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50 flex items-center gap-2"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                                Delete gradebook
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <h3 className="text-lg font-semibold text-slate-900 mb-1">{course.name}</h3>
@@ -1082,14 +1204,7 @@ export default function App() {
                   </div>
                 ))}
 
-                {/* Import Card */}
-                <div className="bg-white rounded-xl border-2 border-dashed border-slate-300 shadow-sm hover:shadow-md transition-all flex flex-col items-center justify-center min-h-[200px] p-5">
-                  <div className="py-16 px-6 text-center">
-                    <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-                    <h3 className="text-lg font-semibold text-slate-900 mb-2">Import feature removed</h3>
-                    <p className="text-sm text-slate-600 mb-4">CSV/Excel import has been disabled in this build.</p>
-                  </div>
-                </div>
+              </div>
             )}
           </main>
         </>
@@ -1616,6 +1731,56 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Course Modal */}
+      {showEditCourseModal && editCourse && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-semibold text-slate-900">Edit Gradebook Name</h2>
+              <button
+                onClick={() => {
+                  setShowEditCourseModal(false);
+                  setEditCourse(null);
+                }}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Gradebook Name
+                </label>
+                <input
+                  type="text"
+                  value={editCourseName}
+                  onChange={e => setEditCourseName(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent"
+                />
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+              <button
+                onClick={() => {
+                  setShowEditCourseModal(false);
+                  setEditCourse(null);
+                }}
+                className="px-4 py-2 text-slate-700 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleUpdateCourse}
+                className="px-4 py-2 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
+              >
+                Save Changes
+              </button>
             </div>
           </div>
         </div>
