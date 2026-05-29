@@ -1633,7 +1633,7 @@ export default function App() {
                         <div className="px-3 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
                           Raw (100)
                         </div>
-                        <div className="px-3 py-3 font-semibold text-slate-600 bg-emerald-50 text-center whitespace-nowrap text-sm">
+                        <div className="px-3 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-emerald-50 text-center whitespace-nowrap text-sm">
                           Adjusted (100)
                         </div>
                         <div className="px-3 py-3 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
@@ -1689,7 +1689,7 @@ export default function App() {
                         <div className="px-3 py-3 border-r border-slate-200 text-xs text-slate-500 text-center whitespace-nowrap">
                           Weighted
                         </div>
-                        <div className="px-3 py-3 text-xs text-emerald-600 text-center whitespace-nowrap">
+                        <div className="px-3 py-3 border-r border-slate-200 text-xs text-emerald-600 text-center whitespace-nowrap">
                           After Curve
                         </div>
                         <div className="px-3 py-3 text-xs text-slate-500 text-center whitespace-nowrap">
@@ -1760,7 +1760,7 @@ export default function App() {
                               {calculateRawTotal(student.id)}
                             </span>
                           </div>
-                          <div className="flex items-center justify-center bg-emerald-50 min-h-[50px] px-2 py-1">
+                          <div className="border-r border-slate-200 flex items-center justify-center bg-emerald-50 min-h-[50px] px-2 py-1">
                             <span className="font-semibold text-emerald-700 text-sm">
                               {calculateAdjustedTotal(student.id)}
                             </span>
@@ -1795,7 +1795,7 @@ export default function App() {
                         <div className="border-r border-slate-200 flex items-center justify-center min-h-[50px]">
                           <span className="text-xs text-slate-400">-</span>
                         </div>
-                        <div className="flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                        <div className="border-r border-slate-200 flex items-center justify-center bg-emerald-50 min-h-[50px]">
                           <span className="text-xs text-slate-400">-</span>
                         </div>
                         <div className="flex items-center justify-center bg-slate-50 min-h-[50px]">
@@ -1962,13 +1962,22 @@ export default function App() {
                         <button
                           onClick={async () => {
                             if (!state.selectedCourse) return;
+                            const courseId = state.selectedCourse.id;
+                            setActionError('');
                             setState(prev => ({ ...prev, loading: true }));
-                            const settings = { categoryWeights };
-                            const { error } = await supabase.from('courses').update({ settings }).eq('id', state.selectedCourse.id);
+
+                            const existing = ((state.selectedCourse as any).settings ?? {}) as any;
+                            const settings = { ...existing, categoryWeights };
+                            const { error } = await supabase.from('courses').update({ settings }).eq('id', courseId);
                             setState(prev => ({ ...prev, loading: false }));
                             if (error) {
                               setActionError(error.message);
                             } else {
+                              setState(prev => ({
+                                ...prev,
+                                selectedCourse: prev.selectedCourse ? ({ ...prev.selectedCourse, settings } as any) : prev.selectedCourse,
+                                courses: prev.courses.map(c => (c.id === courseId ? ({ ...c, settings } as any) : c)),
+                              }));
                               showToast('Settings saved');
                             }
                           }}
@@ -2125,11 +2134,11 @@ export default function App() {
                         <div className="flex items-start justify-between gap-4 mb-4">
                           <div>
                             <div className="font-medium text-slate-900">Absolute cutoffs</div>
-                            <div className="text-sm text-slate-600">Minimum marks (0–100) required for each grade.</div>
+                            <div className="text-sm text-slate-600">Minimum marks (0-100) required for each grade.</div>
                           </div>
                           {!absoluteCutoffsValid && (
                             <div className="text-sm text-rose-600 font-medium">
-                              Cutoffs must be 0–100 and non-increasing from A+ to F.
+                              Cutoffs must be 0-100 and non-increasing from A+ to F.
                             </div>
                           )}
                         </div>
@@ -2336,17 +2345,23 @@ export default function App() {
                       const maxCount = Math.max(...Object.values(getGradeDistribution()));
                       const height = maxCount > 0 ? Math.max((count / maxCount) * 100, 6) : 6;
                       const colors: Record<string, string> = {
+                        'A+': 'from-emerald-500 to-emerald-600',
                         A: 'from-emerald-500 to-emerald-600',
+                        'A-': 'from-emerald-500 to-emerald-600',
+                        'B+': 'from-blue-500 to-blue-600',
                         B: 'from-blue-500 to-blue-600',
+                        'B-': 'from-blue-500 to-blue-600',
+                        'C+': 'from-amber-500 to-amber-600',
                         C: 'from-amber-500 to-amber-600',
-                        D: 'from-orange-500 to-orange-600',
+                        'C-': 'from-amber-500 to-amber-600',
                         F: 'from-rose-500 to-rose-600',
                       };
+                      const gradient = colors[grade] ?? 'from-slate-400 to-slate-500';
 
                       return (
                         <div key={grade} className="flex flex-col items-center gap-2 flex-1">
                           <div
-                            className={`w-full rounded-t-md bg-gradient-to-t ${colors[grade]} transition-all duration-300`}
+                            className={`w-full rounded-t-md bg-gradient-to-t ${gradient} transition-all duration-300`}
                             style={{ height: `${height}%` }}
                           />
                           <span className="text-xs font-bold text-slate-700">{grade}</span>

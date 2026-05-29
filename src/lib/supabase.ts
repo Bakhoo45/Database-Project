@@ -15,6 +15,7 @@ export type Course = {
   description: string;
   user_id: string;
   created_at: string;
+  settings?: Record<string, any> | null;
 };
 
 export type Student = {
