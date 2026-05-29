@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   BookOpen,
   Plus,
@@ -35,7 +35,7 @@ type ConfirmAction = {
 };
 
 type AppState = {
-  view: 'dashboard' | 'gradebook' | 'analytics' | 'settings' | 'login';
+  view: 'dashboard' | 'gradebook' | 'analytics' | 'settings' | 'grading' | 'login';
   selectedCourse: Course | null;
   courses: Course[];
   students: Student[];
@@ -70,6 +70,26 @@ const CATEGORY_COLORS: Record<GradeCategory, string> = {
 };
 
 const ALL_GRADE_CATEGORIES: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Mid', 'Final', 'Attendance', 'Class Activity'];
+
+type AbsoluteLetterGrade = 'A+' | 'A' | 'A-' | 'B+' | 'B' | 'B-' | 'C+' | 'C' | 'C-' | 'F';
+type RelativeLetterGrade = Exclude<AbsoluteLetterGrade, 'A+'>;
+type GradingMode = 'absolute' | 'relative';
+
+const ABSOLUTE_GRADE_ORDER: AbsoluteLetterGrade[] = ['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'F'];
+const RELATIVE_GRADE_ORDER: RelativeLetterGrade[] = ['A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'F'];
+
+const DEFAULT_ABSOLUTE_CUTOFFS: Record<AbsoluteLetterGrade, number> = {
+  'A+': 97,
+  A: 93,
+  'A-': 90,
+  'B+': 87,
+  B: 83,
+  'B-': 80,
+  'C+': 77,
+  C: 73,
+  'C-': 70,
+  F: 0,
+};
 
 export default function App() {
   const [state, setState] = useState<AppState>({
@@ -117,6 +137,12 @@ export default function App() {
     } as Record<GradeCategory, number>)[c] ?? 0) }), {} as Record<GradeCategory, string>)
   );
 
+  const [gradingMode, setGradingMode] = useState<GradingMode>('absolute');
+  const [absoluteCutoffs, setAbsoluteCutoffs] = useState<Record<AbsoluteLetterGrade, number>>(DEFAULT_ABSOLUTE_CUTOFFS);
+  const [absoluteCutoffInputs, setAbsoluteCutoffInputs] = useState<Record<AbsoluteLetterGrade, string>>(() =>
+    ABSOLUTE_GRADE_ORDER.reduce((acc, grade) => ({ ...acc, [grade]: String(DEFAULT_ABSOLUTE_CUTOFFS[grade]) }), {} as Record<AbsoluteLetterGrade, string>)
+  );
+
   useEffect(() => {
     // Keep the text inputs in sync when numeric weights change
     setCategoryWeightInputs(
@@ -125,10 +151,39 @@ export default function App() {
   }, [categoryWeights]);
 
   useEffect(() => {
+    setAbsoluteCutoffInputs(
+      ABSOLUTE_GRADE_ORDER.reduce((acc, grade) => ({ ...acc, [grade]: String(absoluteCutoffs[grade] ?? 0) }), {} as Record<AbsoluteLetterGrade, string>)
+    );
+  }, [absoluteCutoffs]);
+
+  useEffect(() => {
     // Load saved settings from the selected course if present
     if (state.selectedCourse && (state.selectedCourse as any).settings?.categoryWeights) {
       const saved: Partial<Record<GradeCategory, number>> = (state.selectedCourse as any).settings.categoryWeights;
       setCategoryWeights(prev => ({ ...prev, ...(saved as Record<GradeCategory, number>) }));
+    }
+
+    if (state.selectedCourse) {
+      const savedMode = (state.selectedCourse as any).settings?.grading?.mode as GradingMode | undefined;
+      if (savedMode === 'absolute' || savedMode === 'relative') {
+        setGradingMode(savedMode);
+      } else {
+        setGradingMode('absolute');
+      }
+
+      const savedCutoffs = (state.selectedCourse as any).settings?.grading?.absoluteCutoffs as Partial<Record<AbsoluteLetterGrade, number>> | undefined;
+      if (savedCutoffs) {
+        setAbsoluteCutoffs(prev => {
+          const next = { ...prev };
+          ABSOLUTE_GRADE_ORDER.forEach(g => {
+            const v = savedCutoffs[g];
+            if (typeof v === 'number' && Number.isFinite(v)) next[g] = Math.max(0, Math.min(100, Math.round(v)));
+          });
+          return next;
+        });
+      } else {
+        setAbsoluteCutoffs(DEFAULT_ABSOLUTE_CUTOFFS);
+      }
     }
   }, [state.selectedCourse]);
   
@@ -489,15 +544,13 @@ export default function App() {
   };
 
   const getGradeDistribution = () => {
-    const distribution = { A: 0, B: 0, C: 0, D: 0, F: 0 };
+    const keys = gradingMode === 'relative' ? RELATIVE_GRADE_ORDER : ABSOLUTE_GRADE_ORDER;
+    const distribution = keys.reduce((acc, key) => ({ ...acc, [key]: 0 }), {} as Record<string, number>);
 
     state.students.forEach(student => {
       const score = calculateAdjustedTotal(student.id);
-      if (score >= 90) distribution.A++;
-      else if (score >= 80) distribution.B++;
-      else if (score >= 70) distribution.C++;
-      else if (score >= 60) distribution.D++;
-      else distribution.F++;
+      const letter = getLetterGrade(score) as string;
+      distribution[letter] = (distribution[letter] ?? 0) + 1;
     });
 
     return distribution;
@@ -928,6 +981,10 @@ export default function App() {
     setState(prev => ({ ...prev, view: 'settings' }));
   };
 
+  const navigateToGrading = () => {
+    setState(prev => ({ ...prev, view: 'grading' }));
+  };
+
   const getGradeForCell = (studentId: string, columnId: string): number => {
     const grade = state.grades.find(g => g.student_id === studentId && g.column_id === columnId);
     return grade?.score ?? 0;
@@ -942,13 +999,77 @@ export default function App() {
 
   const categoryOrder: GradeCategory[] = ['Assignment', 'Quiz', 'Project', 'Mid', 'Final', 'Attendance', 'Class Activity'];
   const orderedColumns = categoryOrder.flatMap(category => groupedColumns[category] || []);
-  const gridTemplateColumns = `minmax(13rem, 1.35fr) ${orderedColumns.map(() => 'minmax(7rem, 1fr)').join(' ')} minmax(10rem, 0.95fr) minmax(10rem, 0.95fr)`;
+  const gridTemplateColumns = `minmax(13rem, 1.35fr) ${orderedColumns.map(() => 'minmax(7rem, 1fr)').join(' ')} minmax(10rem, 0.95fr) minmax(10rem, 0.95fr) minmax(8rem, 0.85fr)`;
   const firstIndexByCategory = categoryOrder.reduce((acc, cat) => {
     const idx = orderedColumns.findIndex(c => c.category === cat);
     if (idx !== -1) acc[cat] = idx;
     return acc;
   }, {} as Record<string, number>);
   const categoryWeightTotal = ALL_GRADE_CATEGORIES.reduce((sum, category) => sum + (categoryWeights[category] ?? 0), 0);
+
+  const absoluteCutoffsValid = useMemo(() => {
+    if (!ABSOLUTE_GRADE_ORDER.every(g => {
+      const v = absoluteCutoffs[g];
+      return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+    })) return false;
+
+    for (let i = 1; i < ABSOLUTE_GRADE_ORDER.length; i++) {
+      const prevGrade = ABSOLUTE_GRADE_ORDER[i - 1];
+      const grade = ABSOLUTE_GRADE_ORDER[i];
+      if ((absoluteCutoffs[grade] ?? 0) > (absoluteCutoffs[prevGrade] ?? 0)) return false;
+    }
+
+    return true;
+  }, [absoluteCutoffs]);
+
+  const relativeStats = useMemo(() => {
+    const values = state.students.map(s => calculateAdjustedTotal(s.id));
+    if (values.length === 0) return { mean: 0, stdDev: 0 };
+    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+    const variance = values.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / values.length;
+    const stdDev = Math.sqrt(variance);
+    return { mean, stdDev };
+  }, [state.students, state.adjustedGrades, calculateRawTotal]);
+
+  const getAbsoluteLetterGrade = useCallback((score: number): AbsoluteLetterGrade => {
+    const normalized = Math.max(0, Math.min(100, Math.round(score)));
+    for (const grade of ABSOLUTE_GRADE_ORDER) {
+      if (normalized >= (absoluteCutoffs[grade] ?? 0)) return grade;
+    }
+    return 'F';
+  }, [absoluteCutoffs]);
+
+  const getRelativeLetterGrade = useCallback((score: number): RelativeLetterGrade => {
+    const normalized = Math.max(0, Math.min(100, Math.round(score)));
+    const { mean, stdDev } = relativeStats;
+    if (!Number.isFinite(stdDev) || stdDev <= 0) {
+      // Fallback to a simple absolute-like mapping (no A+) when the class has no variance yet.
+      if (normalized >= 93) return 'A';
+      if (normalized >= 90) return 'A-';
+      if (normalized >= 87) return 'B+';
+      if (normalized >= 83) return 'B';
+      if (normalized >= 80) return 'B-';
+      if (normalized >= 77) return 'C+';
+      if (normalized >= 73) return 'C';
+      if (normalized >= 70) return 'C-';
+      return 'F';
+    }
+
+    const z = (normalized - mean) / stdDev;
+    if (z >= 1.5) return 'A';
+    if (z >= 1.0) return 'A-';
+    if (z >= 0.5) return 'B+';
+    if (z >= 0.0) return 'B';
+    if (z >= -0.5) return 'B-';
+    if (z >= -1.0) return 'C+';
+    if (z >= -1.5) return 'C';
+    if (z >= -2.0) return 'C-';
+    return 'F';
+  }, [relativeStats]);
+
+  const getLetterGrade = useCallback((score: number): AbsoluteLetterGrade | RelativeLetterGrade => {
+    return gradingMode === 'relative' ? getRelativeLetterGrade(score) : getAbsoluteLetterGrade(score);
+  }, [gradingMode, getAbsoluteLetterGrade, getRelativeLetterGrade]);
 
   if (state.loading && state.view === 'login') {
     return (
@@ -1325,6 +1446,17 @@ export default function App() {
                 {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
               </button>
               <button
+                onClick={navigateToGrading}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'grading'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <ClipboardList className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Grading</span>}
+              </button>
+              <button
                 onClick={navigateToAnalytics}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
                   state.view === 'analytics'
@@ -1427,6 +1559,7 @@ export default function App() {
                       <nav className="space-y-2">
                         <button onClick={() => { setState(prev => ({ ...prev, view: 'gradebook' })); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Gradebook</button>
                         <button onClick={() => { navigateToSettings(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Settings</button>
+                        <button onClick={() => { navigateToGrading(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Grading</button>
                         <button onClick={() => { navigateToAnalytics(); setMobileMenuOpen(false); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50">Analytics</button>
                       </nav>
                     </div>
@@ -1441,6 +1574,7 @@ export default function App() {
                 <div className="flex items-center gap-2 overflow-auto">
                   <button onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))} className={`px-3 py-2 rounded-lg ${state.view === 'gradebook' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Gradebook</button>
                   <button onClick={navigateToSettings} className={`px-3 py-2 rounded-lg ${state.view === 'settings' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Settings</button>
+                  <button onClick={navigateToGrading} className={`px-3 py-2 rounded-lg ${state.view === 'grading' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Grading</button>
                   <button onClick={navigateToAnalytics} className={`px-3 py-2 rounded-lg ${state.view === 'analytics' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Analytics</button>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1502,6 +1636,9 @@ export default function App() {
                         <div className="px-3 py-3 font-semibold text-slate-600 bg-emerald-50 text-center whitespace-nowrap text-sm">
                           Adjusted (100)
                         </div>
+                        <div className="px-3 py-3 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
+                          Grade
+                        </div>
                       </div>
 
                       {/* Column Header Row with Max Marks (grid-aligned) */}
@@ -1554,6 +1691,9 @@ export default function App() {
                         </div>
                         <div className="px-3 py-3 text-xs text-emerald-600 text-center whitespace-nowrap">
                           After Curve
+                        </div>
+                        <div className="px-3 py-3 text-xs text-slate-500 text-center whitespace-nowrap">
+                          Grade
                         </div>
                       </div>
 
@@ -1625,6 +1765,11 @@ export default function App() {
                               {calculateAdjustedTotal(student.id)}
                             </span>
                           </div>
+                          <div className="flex items-center justify-center bg-slate-50 min-h-[50px] px-2 py-1">
+                            <span className="font-semibold text-slate-700 text-sm">
+                              {getLetterGrade(calculateAdjustedTotal(student.id))}
+                            </span>
+                          </div>
                         </div>
                       ))}
 
@@ -1651,6 +1796,9 @@ export default function App() {
                           <span className="text-xs text-slate-400">-</span>
                         </div>
                         <div className="flex items-center justify-center bg-emerald-50 min-h-[50px]">
+                          <span className="text-xs text-slate-400">-</span>
+                        </div>
+                        <div className="flex items-center justify-center bg-slate-50 min-h-[50px]">
                           <span className="text-xs text-slate-400">-</span>
                         </div>
                       </div>
@@ -1700,6 +1848,17 @@ export default function App() {
               >
                 <Settings className="w-5 h-5 flex-shrink-0" />
                 {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
+              </button>
+              <button
+                onClick={navigateToGrading}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'grading'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <ClipboardList className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Grading</span>}
               </button>
               <button
                 onClick={navigateToAnalytics}
@@ -1827,6 +1986,247 @@ export default function App() {
         </div>
       )}
 
+      {state.view === 'grading' && state.selectedCourse && (
+        <div className="flex h-screen bg-slate-50">
+          {/* Left Sidebar */}
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
+            <div className="p-4 border-b border-slate-200">
+              <button
+                onClick={navigateToDashboard}
+                className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors w-full"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Dashboard</span>}
+              </button>
+            </div>
+
+            <nav className="flex-1 p-2 space-y-1">
+              <button
+                onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'gradebook'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <BookOpen className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Gradebook</span>}
+              </button>
+              <button
+                onClick={navigateToSettings}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'settings'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <Settings className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
+              </button>
+              <button
+                onClick={navigateToGrading}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'grading'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <ClipboardList className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Grading</span>}
+              </button>
+              <button
+                onClick={navigateToAnalytics}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'analytics'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <BarChart3 className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Analytics</span>}
+              </button>
+            </nav>
+
+            <button
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              className="p-4 border-t border-slate-200 text-slate-600 hover:text-slate-900 transition-colors flex justify-center"
+            >
+              {sidebarCollapsed ? (
+                <ChevronDown className="w-5 h-5 rotate-[-90deg]" />
+              ) : (
+                <ChevronDown className="w-5 h-5 rotate-90" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
+                    <button onClick={navigateToDashboard} className="hover:text-slate-900 transition-colors">
+                      Dashboard
+                    </button>
+                    <span>/</span>
+                    <span className="text-slate-900 font-medium truncate">Grading</span>
+                  </div>
+                  <h1 className="text-xl font-semibold text-slate-900 truncate">{state.selectedCourse.name}</h1>
+                </div>
+              </div>
+            </header>
+
+            <div className="flex-1 flex min-w-0 overflow-hidden">
+              <div className="flex-1 bg-white overflow-auto">
+                {actionError && (
+                  <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
+                    {actionError}
+                  </div>
+                )}
+                <div className="p-6">
+                  <div className="max-w-5xl space-y-6">
+                    <div>
+                      <h2 className="text-lg font-semibold text-slate-900">Grading Scheme</h2>
+                      <p className="text-sm text-slate-600">
+                        Choose absolute or relative grading. Letter grades are calculated from the adjusted total (after curve).
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="text-sm text-slate-700">
+                        <div className="font-medium text-slate-900">Mode</div>
+                        <div className="text-slate-600">
+                          {gradingMode === 'absolute'
+                            ? 'Absolute: you set the minimum marks for each letter grade.'
+                            : 'Relative: grades are assigned based on class performance (A+ excluded).'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setGradingMode('absolute')}
+                          className={`px-3 py-2 rounded-lg text-sm font-medium border ${
+                            gradingMode === 'absolute' ? 'bg-white border-slate-300 text-slate-900' : 'bg-transparent border-slate-200 text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          Absolute
+                        </button>
+                        <button
+                          onClick={() => setGradingMode('relative')}
+                          className={`px-3 py-2 rounded-lg text-sm font-medium border ${
+                            gradingMode === 'relative' ? 'bg-white border-slate-300 text-slate-900' : 'bg-transparent border-slate-200 text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          Relative
+                        </button>
+                      </div>
+                    </div>
+
+                    {gradingMode === 'absolute' ? (
+                      <div className="rounded-xl border border-slate-200 p-5">
+                        <div className="flex items-start justify-between gap-4 mb-4">
+                          <div>
+                            <div className="font-medium text-slate-900">Absolute cutoffs</div>
+                            <div className="text-sm text-slate-600">Minimum marks (0–100) required for each grade.</div>
+                          </div>
+                          {!absoluteCutoffsValid && (
+                            <div className="text-sm text-rose-600 font-medium">
+                              Cutoffs must be 0–100 and non-increasing from A+ to F.
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                          {ABSOLUTE_GRADE_ORDER.map(letter => (
+                            <div key={letter} className="rounded-xl border border-slate-200 p-4 bg-slate-50">
+                              <label className="block text-xs uppercase tracking-wide text-slate-500 mb-1.5">
+                                {letter} minimum
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={absoluteCutoffInputs[letter]}
+                                onChange={e => setAbsoluteCutoffInputs(prev => ({ ...prev, [letter]: e.target.value }))}
+                                onBlur={() => {
+                                  const str = absoluteCutoffInputs[letter] ?? '';
+                                  const parsed = Number(str);
+                                  const value = Number.isFinite(parsed) ? Math.max(0, Math.min(100, Math.round(parsed))) : 0;
+                                  setAbsoluteCutoffs(prev => ({ ...prev, [letter]: value }));
+                                  setAbsoluteCutoffInputs(prev => ({ ...prev, [letter]: String(value) }));
+                                }}
+                                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-transparent text-slate-900 text-sm bg-white"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+                        <div className="font-medium text-slate-900 mb-1">Relative grading</div>
+                        <div className="text-sm text-slate-600">
+                          Grades are assigned using the class mean and standard deviation of adjusted totals. Available grades: {RELATIVE_GRADE_ORDER.join(', ')}.
+                        </div>
+                        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="rounded-lg border border-slate-200 bg-white p-3">
+                            <div className="text-xs uppercase tracking-wide text-slate-500">Class mean</div>
+                            <div className="text-lg font-semibold text-slate-900">{relativeStats.mean.toFixed(1)}</div>
+                          </div>
+                          <div className="rounded-lg border border-slate-200 bg-white p-3">
+                            <div className="text-xs uppercase tracking-wide text-slate-500">Std dev</div>
+                            <div className="text-lg font-semibold text-slate-900">{relativeStats.stdDev.toFixed(1)}</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="text-sm text-slate-600">
+                        Saving updates the course settings and immediately affects grades shown in the gradebook and analytics.
+                      </div>
+                      <button
+                        onClick={async () => {
+                          if (!state.selectedCourse) return;
+                          const courseId = state.selectedCourse.id;
+                          setActionError('');
+                          setState(prev => ({ ...prev, loading: true }));
+
+                          const existing = ((state.selectedCourse as any).settings ?? {}) as any;
+                          const settings = {
+                            ...existing,
+                            grading: {
+                              mode: gradingMode,
+                              absoluteCutoffs,
+                            },
+                          };
+
+                          const { error } = await supabase.from('courses').update({ settings }).eq('id', courseId);
+                          setState(prev => ({ ...prev, loading: false }));
+
+                          if (error) {
+                            setActionError(error.message);
+                            return;
+                          }
+
+                          setState(prev => ({
+                            ...prev,
+                            selectedCourse: prev.selectedCourse ? ({ ...prev.selectedCourse, settings } as any) : prev.selectedCourse,
+                            courses: prev.courses.map(c => (c.id === courseId ? ({ ...c, settings } as any) : c)),
+                          }));
+                          showToast('Grading saved');
+                        }}
+                        disabled={state.loading || (gradingMode === 'absolute' && !absoluteCutoffsValid)}
+                        className="px-3 py-2 bg-slate-800 text-white rounded-lg text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {state.view === 'analytics' && state.selectedCourse && (
         <div className="flex h-screen bg-slate-50">
           {/* Left Sidebar */}
@@ -1863,6 +2263,17 @@ export default function App() {
               >
                 <Settings className="w-5 h-5 flex-shrink-0" />
                 {!sidebarCollapsed && <span className="font-medium text-sm">Settings</span>}
+              </button>
+              <button
+                onClick={navigateToGrading}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg ${
+                  state.view === 'grading'
+                    ? 'bg-slate-100 text-slate-900 hover:bg-slate-200'
+                    : 'text-slate-600 hover:bg-slate-50'
+                } transition-colors`}
+              >
+                <ClipboardList className="w-5 h-5 flex-shrink-0" />
+                {!sidebarCollapsed && <span className="font-medium text-sm">Grading</span>}
               </button>
               <button
                 onClick={navigateToAnalytics}
