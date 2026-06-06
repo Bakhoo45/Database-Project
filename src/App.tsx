@@ -2358,6 +2358,12 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6">
+                    <div className="rounded-lg border border-slate-200 bg-white p-3">
+                      <div className="text-xs uppercase tracking-wide text-slate-500">Class mean</div>
+                      <div className="text-lg font-semibold text-slate-900">{relativeStats.mean.toFixed(1)}</div>
+                      <div className="text-xs uppercase tracking-wide text-slate-500 mt-3">Std dev</div>
+                      <div className="text-lg font-semibold text-slate-900">{relativeStats.stdDev.toFixed(1)}</div>
+                    </div>
                     <div className="rounded-lg border border-slate-200 p-4">
                       <div className="text-xs uppercase tracking-wide text-slate-500">Average</div>
                       <div className="text-2xl font-semibold text-slate-900 mt-1">
