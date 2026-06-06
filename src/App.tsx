@@ -2158,13 +2158,6 @@ export default function App() {
                           ))}
                         </div>
                       </div>
-                    ) : (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
-                        <div className="font-medium text-slate-900 mb-1">Relative grading</div>
-                        <div className="text-sm text-slate-600">
-                          Relative grading remains available, but the class mean/std display has been removed from this view.
-                        </div>
-                      </div>
                     )}
 
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
