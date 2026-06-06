@@ -538,7 +538,7 @@ export default function App() {
 
     state.students.forEach(student => {
       const score = calculateAdjustedTotal(student.id);
-      const letter = getLetterGrade(score) as string;
+      const letter = getLetterGrade(student.id, score) as string;
       distribution[letter] = (distribution[letter] ?? 0) + 1;
     });
 
@@ -1019,6 +1019,29 @@ export default function App() {
     return { mean, stdDev };
   }, [state.students, state.adjustedGrades, calculateAdjustedTotal]);
 
+  const relativeRankedStudents = useMemo(() => {
+    return state.students
+      .map(student => ({
+        studentId: student.id,
+        score: calculateAdjustedTotal(student.id),
+      }))
+      .sort((a, b) => b.score - a.score || a.studentId.localeCompare(b.studentId));
+  }, [state.students, state.adjustedGrades, calculateAdjustedTotal]);
+
+  const relativeLetterGrades = useMemo(() => {
+    const gradeMap = new Map<string, RelativeLetterGrade>();
+    const totalStudents = relativeRankedStudents.length;
+
+    relativeRankedStudents.forEach((student, index) => {
+      const gradeIndex = totalStudents > 0
+        ? Math.min(RELATIVE_GRADE_ORDER.length - 1, Math.floor((index / totalStudents) * RELATIVE_GRADE_ORDER.length))
+        : RELATIVE_GRADE_ORDER.length - 1;
+      gradeMap.set(student.studentId, RELATIVE_GRADE_ORDER[gradeIndex]);
+    });
+
+    return gradeMap;
+  }, [relativeRankedStudents]);
+
   const getAbsoluteLetterGrade = useCallback((score: number): AbsoluteLetterGrade => {
     const normalized = Math.max(0, Math.min(100, Math.round(score)));
     for (const grade of ABSOLUTE_GRADE_ORDER) {
@@ -1027,35 +1050,12 @@ export default function App() {
     return 'F';
   }, [absoluteCutoffs]);
 
-  const getRelativeLetterGrade = useCallback((score: number): RelativeLetterGrade => {
-    const normalized = Math.max(0, Math.min(100, Math.round(score)));
-    const { mean, stdDev } = relativeStats;
-    if (!Number.isFinite(stdDev) || stdDev <= 0) {
-      if (normalized >= 93) return 'A';
-      if (normalized >= 90) return 'A-';
-      if (normalized >= 87) return 'B+';
-      if (normalized >= 83) return 'B';
-      if (normalized >= 80) return 'B-';
-      if (normalized >= 77) return 'C+';
-      if (normalized >= 73) return 'C';
-      if (normalized >= 70) return 'C-';
-      return 'F';
-    }
+  const getRelativeLetterGrade = useCallback((studentId: string): RelativeLetterGrade => {
+    return relativeLetterGrades.get(studentId) ?? 'F';
+  }, [relativeLetterGrades]);
 
-    const z = (normalized - mean) / stdDev;
-    if (z >= 1.5) return 'A';
-    if (z >= 1.0) return 'A-';
-    if (z >= 0.5) return 'B+';
-    if (z >= 0.0) return 'B';
-    if (z >= -0.5) return 'B-';
-    if (z >= -1.0) return 'C+';
-    if (z >= -1.5) return 'C';
-    if (z >= -2.0) return 'C-';
-    return 'F';
-  }, [relativeStats]);
-
-  const getLetterGrade = useCallback((score: number): AbsoluteLetterGrade | RelativeLetterGrade => {
-    return gradingMode === 'relative' ? getRelativeLetterGrade(score) : getAbsoluteLetterGrade(score);
+  const getLetterGrade = useCallback((studentId: string, score: number): AbsoluteLetterGrade | RelativeLetterGrade => {
+    return gradingMode === 'relative' ? getRelativeLetterGrade(studentId) : getAbsoluteLetterGrade(score);
   }, [gradingMode, getAbsoluteLetterGrade, getRelativeLetterGrade]);
 
   if (state.loading && state.view === 'login') {
@@ -1742,7 +1742,7 @@ export default function App() {
                           </div>
                           <div className="flex items-center justify-center bg-slate-50 min-h-[50px] px-2 py-1">
                             <span className="font-semibold text-slate-700 text-sm">
-                              {getLetterGrade(calculateAdjustedTotal(student.id))}
+                              {getLetterGrade(student.id, calculateAdjustedTotal(student.id))}
                             </span>
                           </div>
                         </div>
@@ -2096,7 +2096,7 @@ export default function App() {
                         <div className="text-slate-600">
                           {gradingMode === 'absolute'
                             ? 'Absolute: you set the minimum marks for each letter grade.'
-                            : 'Relative: grades are assigned based on class performance (A+ excluded).'}
+                            : 'Relative: grades are assigned by class rank, starting from the highest total (A+ excluded).'}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
