@@ -2119,7 +2119,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {gradingMode === 'absolute' ? (
+                    {gradingMode === 'absolute' && (
                       <div className="rounded-xl border border-slate-200 p-5">
                         <div className="flex items-start justify-between gap-4 mb-4">
                           <div>
