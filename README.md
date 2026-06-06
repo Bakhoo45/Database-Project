@@ -1,10 +1,10 @@
 # Database-Project
 
-## SQL Map
+## SQL Reference
 
-This project uses Supabase in the React app and raw SQL in the migration files. The app mostly issues CRUD queries through `supabase.from(...)`, while the migrations define the schema, RLS policies, and indexes.
+This file contains only `DDL`, `DML`, and `JOIN` details. `RLS` policy details are intentionally excluded.
 
-### App Queries
+### DML (App Queries)
 
 | File / lines | SQL command | Table(s) | Notes |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ This project uses Supabase in the React app and raw SQL in the migration files. 
 | [src/App.tsx](src/App.tsx#L431) | `INSERT` | `grades` | Seeds demo grades for each student and column. |
 | [src/App.tsx](src/App.tsx#L447-L449) | `SELECT` | `students` | Loads students for the selected course. |
 | [src/App.tsx](src/App.tsx#L453-L455) | `SELECT` | `grade_columns` | Loads grade columns for the selected course. |
-| [src/App.tsx](src/App.tsx#L459-L461) | `SELECT` | `grades` | Loads grades for the selected students and columns. |
+| [src/App.tsx](src/App.tsx#L450-L454) | `SELECT` with `INNER JOIN` (Supabase relation syntax) | `grades` + `students` + `grade_columns` + `courses` | Loads grades scoped to a course using joined relations: `students!inner(...)`, `grade_columns!inner(...)`, and nested `courses!inner(...)`. |
 | [src/App.tsx](src/App.tsx#L571-L573) | `INSERT`, `SELECT` | `courses` | Creates a new course from the UI. |
 | [src/App.tsx](src/App.tsx#L611-L614) | `UPDATE`, `SELECT` | `courses` | Renames an existing course. |
 | [src/App.tsx](src/App.tsx#L642) | `DELETE` | `courses` | Deletes a course and relies on cascade cleanup in the database. |
@@ -32,16 +32,11 @@ This project uses Supabase in the React app and raw SQL in the migration files. 
 | [src/App.tsx](src/App.tsx#L1971) | `UPDATE` | `courses` | Saves grading settings into the course `settings` JSONB column. |
 | [src/App.tsx](src/App.tsx#L2210) | `UPDATE` | `courses` | Saves grading settings from the grading page. |
 
-### Migration SQL
+### DDL (Migrations)
 
 | File / lines | SQL command | Table(s) | Notes |
 | --- | --- | --- | --- |
 | [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L47-L76) | `CREATE TABLE` | `courses`, `students`, `grade_columns`, `grades` | Defines the core schema. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L87-L90) | `ALTER TABLE` | `courses`, `students`, `grade_columns`, `grades` | Enables row-level security. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L93-L109) | `CREATE POLICY` | `courses` | Policies for viewing, creating, updating, and deleting owned courses. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L115-L155) | `CREATE POLICY` | `students` | Policies for students through course ownership checks. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L167-L207) | `CREATE POLICY` | `grade_columns` | Policies for grade columns through course ownership checks. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L219-L263) | `CREATE POLICY` | `grades` | Policies for grades using joins across students and courses. |
 | [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L276-L280) | `CREATE INDEX` | `students`, `grade_columns`, `grades`, `courses` | Adds performance indexes for foreign-key columns. |
 | [supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql](supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql#L5-L6) | `ALTER TABLE` | `grade_columns` | Expands the category check to include `Mid` and `Final`. |
 | [supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql](supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql#L10) | `ALTER TABLE` | `courses` | Adds the `settings` JSONB column. |
@@ -50,9 +45,8 @@ This project uses Supabase in the React app and raw SQL in the migration files. 
 
 | File / lines | Join type | Tables | Notes |
 | --- | --- | --- | --- |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L219-L223) | `INNER JOIN` | `grades` + `students` + `courses` | Used in the `grades` RLS policy to verify course ownership before allowing `SELECT`. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L231-L235) | `INNER JOIN` | `grades` + `students` + `courses` | Used in the `grades` RLS policy to verify course ownership before allowing `INSERT`. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L243-L247) | `INNER JOIN` | `grades` + `students` + `courses` | Used in the `grades` RLS policy to verify course ownership before allowing `UPDATE`. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L251-L255) | `INNER JOIN` | `grades` + `students` + `courses` | Used in the `grades` RLS policy to verify course ownership before allowing `UPDATE` with check. |
-| [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L263-L267) | `INNER JOIN` | `grades` + `students` + `courses` | Used in the `grades` RLS policy to verify course ownership before allowing `DELETE`. |
+| [src/App.tsx](src/App.tsx#L450-L466) | `INNER JOIN` | `grades` -> `students` | `students!inner(...)` joins each grade row to its student row. |
+| [src/App.tsx](src/App.tsx#L450-L466) | `INNER JOIN` | `grades` -> `grade_columns` | `grade_columns!inner(...)` joins each grade row to its column row. |
+| [src/App.tsx](src/App.tsx#L450-L466) | `INNER JOIN` | `students` -> `courses` | Nested join in `students!inner(course_id, courses!inner(id))`. |
+| [src/App.tsx](src/App.tsx#L450-L466) | `INNER JOIN` | `grade_columns` -> `courses` | Nested join in `grade_columns!inner(course_id, courses!inner(id))`. |
 

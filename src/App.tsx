@@ -447,11 +447,31 @@ export default function App() {
       .eq('course_id', courseId)
       .order('order_index');
 
-    const { data: grades, error: gradesError } = await supabase
+    const gradeSelectWithJoins = [
+      'id',
+      'student_id',
+      'column_id',
+      'score',
+      'created_at',
+      'updated_at',
+      'students!inner(course_id, courses!inner(id))',
+      'grade_columns!inner(course_id, courses!inner(id))',
+    ].join(', ');
+
+    const { data: joinedGrades, error: gradesError } = await supabase
       .from('grades')
-      .select('*')
-      .in('student_id', students?.map(s => s.id) || [])
-      .in('column_id', columns?.map(c => c.id) || []);
+      .select(gradeSelectWithJoins)
+      .eq('students.course_id', courseId)
+      .eq('grade_columns.course_id', courseId);
+
+    const grades: Grade[] = (joinedGrades || []).map((row: any) => ({
+      id: row.id,
+      student_id: row.student_id,
+      column_id: row.column_id,
+      score: row.score,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }));
 
     const loadError = studentsError || columnsError || gradesError;
     if (loadError) {
