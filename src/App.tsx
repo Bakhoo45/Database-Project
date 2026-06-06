@@ -1017,7 +1017,7 @@ export default function App() {
     const variance = values.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / values.length;
     const stdDev = Math.sqrt(variance);
     return { mean, stdDev };
-  }, [state.students, state.adjustedGrades, calculateRawTotal]);
+  }, [state.students, state.adjustedGrades, calculateAdjustedTotal]);
 
   const getAbsoluteLetterGrade = useCallback((score: number): AbsoluteLetterGrade => {
     const normalized = Math.max(0, Math.min(100, Math.round(score)));
@@ -2162,17 +2162,7 @@ export default function App() {
                       <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
                         <div className="font-medium text-slate-900 mb-1">Relative grading</div>
                         <div className="text-sm text-slate-600">
-                          Grades are assigned using the class mean and standard deviation of adjusted totals. Available grades: {RELATIVE_GRADE_ORDER.join(', ')}.
-                        </div>
-                        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="rounded-lg border border-slate-200 bg-white p-3">
-                            <div className="text-xs uppercase tracking-wide text-slate-500">Class mean</div>
-                            <div className="text-lg font-semibold text-slate-900">{relativeStats.mean.toFixed(1)}</div>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-white p-3">
-                            <div className="text-xs uppercase tracking-wide text-slate-500">Std dev</div>
-                            <div className="text-lg font-semibold text-slate-900">{relativeStats.stdDev.toFixed(1)}</div>
-                          </div>
+                          Relative grading remains available, but the class mean/std display has been removed from this view.
                         </div>
                       </div>
                     )}
