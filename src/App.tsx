@@ -144,7 +144,6 @@ export default function App() {
   );
 
   useEffect(() => {
-    // Keep the text inputs in sync when numeric weights change
     setCategoryWeightInputs(
       ALL_GRADE_CATEGORIES.reduce((acc, c) => ({ ...acc, [c]: String(categoryWeights[c] ?? 0) }), {} as Record<GradeCategory, string>)
     );
@@ -157,7 +156,6 @@ export default function App() {
   }, [absoluteCutoffs]);
 
   useEffect(() => {
-    // Load saved settings from the selected course if present
     if (state.selectedCourse && (state.selectedCourse as any).settings?.categoryWeights) {
       const saved: Partial<Record<GradeCategory, number>> = (state.selectedCourse as any).settings.categoryWeights;
       setCategoryWeights(prev => ({ ...prev, ...(saved as Record<GradeCategory, number>) }));
@@ -267,11 +265,9 @@ export default function App() {
   const checkAuth = async () => {
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
-      // Enforce email confirmation: only allow access when user's email is confirmed
       const user = session.user as any;
       const confirmed = user.email_confirmed_at || user.confirmed_at;
       if (!confirmed) {
-        // sign out the unconfirmed session and require email confirmation
         await supabase.auth.signOut();
         setAuthError('Please confirm your email before signing in.');
         setState(prev => ({ ...prev, loading: false }));
@@ -310,7 +306,6 @@ export default function App() {
         setAuthError(error.message);
         setState(prev => ({ ...prev, loading: false }));
       } else if (data.user) {
-        // Do NOT automatically treat unconfirmed signup as logged-in. Require email confirmation.
         setState(prev => ({ ...prev, loading: false }));
         showToast('Confirmation email sent. Please confirm your email before signing in.');
         setSignupForm({ email: '', password: '', confirmPassword: '' });
@@ -328,7 +323,6 @@ export default function App() {
         const user = data.session.user as any;
         const confirmed = user.email_confirmed_at || user.confirmed_at;
         if (!confirmed) {
-          // Immediately sign out and show message
           await supabase.auth.signOut();
           setAuthError('Please confirm your email before signing in.');
           setState(prev => ({ ...prev, loading: false }));
@@ -365,7 +359,6 @@ export default function App() {
     if (!state.user) return;
     setState(prev => ({ ...prev, loading: true }));
 
-    // Fetch existing courses
     const { data: courses } = await supabase
       .from('courses')
       .select('*')
@@ -374,7 +367,6 @@ export default function App() {
     if (courses && courses.length > 0) {
       setState(prev => ({ ...prev, courses, loading: false }));
     } else {
-      // Create demo course if no courses exist
       const { data: newCourse } = await supabase
         .from('courses')
         .insert({
@@ -519,19 +511,16 @@ export default function App() {
     }
     setState(prev => ({ ...prev, loading: true }));
 
-    // Simulate server processing
     await new Promise(resolve => setTimeout(resolve, 1500));
 
     const rawScores = state.students.map(s => calculateRawTotal(s.id));
     const targetMean = state.targetMean;
     const targetStdDev = state.targetStdDev;
 
-    // Calculate current mean and std dev
     const currentMean = rawScores.reduce((a, b) => a + b, 0) / rawScores.length;
     const variance = rawScores.reduce((sum, score) => sum + Math.pow(score - currentMean, 2), 0) / rawScores.length;
     const currentStdDev = Math.sqrt(variance);
 
-    // Apply transformation
     const newAdjusted: Record<string, number> = {};
     state.students.forEach(student => {
       const raw = calculateRawTotal(student.id);
@@ -830,7 +819,6 @@ export default function App() {
         showToast('Grade saved.');
       }
     } else {
-      // Create new grade
       const { data: newGrade, error } = await supabase
         .from('grades')
         .insert({
@@ -1043,7 +1031,6 @@ export default function App() {
     const normalized = Math.max(0, Math.min(100, Math.round(score)));
     const { mean, stdDev } = relativeStats;
     if (!Number.isFinite(stdDev) || stdDev <= 0) {
-      // Fallback to a simple absolute-like mapping (no A+) when the class has no variance yet.
       if (normalized >= 93) return 'A';
       if (normalized >= 90) return 'A-';
       if (normalized >= 87) return 'B+';
@@ -1252,7 +1239,6 @@ export default function App() {
       )}
       {state.view === 'dashboard' && (
         <>
-          {/* Header */}
           <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
               <div className="flex items-center justify-between py-3 sm:h-16 sm:py-0">
@@ -1312,7 +1298,6 @@ export default function App() {
             </div>
           </header>
 
-          {/* Main Content */}
           <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
             {actionError && (
               <div className="mb-6 px-4 py-3 bg-rose-50 border border-rose-200 text-rose-700 text-sm rounded-lg">
@@ -1409,8 +1394,7 @@ export default function App() {
       )}
 
       {state.view === 'gradebook' && state.selectedCourse && (
-        <div className="flex h-screen bg-slate-50">
-          {/* Left Sidebar */}
+        <div className="flex min-h-dvh bg-slate-50">
           <div className={`bg-white border-r border-slate-200 flex-shrink-0 transition-all duration-300 ${sidebarCollapsed ? 'sm:w-16' : 'sm:w-64'} hidden sm:flex flex-col`}>
             <div className="p-4 border-b border-slate-200">
               <button
@@ -1481,10 +1465,8 @@ export default function App() {
             </button>
           </div>
 
-          {/* Main Content Area */}
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            {/* Top Bar */}
-            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+            <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 sm:py-4 flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
@@ -1568,7 +1550,6 @@ export default function App() {
               </div>
             </header>
 
-            {/* Mobile Top Nav (visible on small screens) */}
             <div className="sm:hidden bg-white border-b border-slate-200 px-4 py-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 overflow-auto">
@@ -1584,16 +1565,13 @@ export default function App() {
               </div>
             </div>
 
-            {/* Gradebook Content Area */}
             <div className="flex-1 flex min-w-0 overflow-hidden">
-              {/* Table Container */}
               <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white">
                 {actionError && (
                   <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
                     {actionError}
                   </div>
                 )}
-                {/* import UI removed */}
                 {state.loading ? (
                   <div className="flex items-center justify-center h-full">
                     <Loader2 className="w-8 h-8 text-slate-600 animate-spin" />
@@ -1601,7 +1579,6 @@ export default function App() {
                 ) : (
                   <div className="flex-1 overflow-auto">
                     <div className="min-w-max">
-                      {/* Category Header Row (grid so headers can span child columns) */}
                       <div
                         className="sticky top-0 z-10 bg-slate-100 border-b-2 border-slate-200"
                         style={{ display: 'grid', gridTemplateColumns }}
@@ -1641,7 +1618,6 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Column Header Row with Max Marks (grid-aligned) */}
                       <div className="sticky top-[52px] z-10 bg-white border-b-2 border-slate-200" style={{ display: 'grid', gridTemplateColumns }}>
                         <div className="px-2 py-1 sm:px-4 sm:py-2 border-r border-slate-200 text-xs text-slate-600 text-center" />
                         {orderedColumns.map(col => (
@@ -1697,7 +1673,6 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Student Rows */}
                       {state.students.map((student) => (
                         <div
                           key={student.id}
@@ -1773,7 +1748,6 @@ export default function App() {
                         </div>
                       ))}
 
-                      {/* Add Student Row */}
                       <div className="border-b border-slate-200 bg-slate-50" style={{ display: 'grid', gridTemplateColumns }}>
                         <div className="px-3 py-3 border-r border-slate-200">
                           <button
@@ -1813,9 +1787,8 @@ export default function App() {
       )}
 
       {state.view === 'settings' && state.selectedCourse && (
-        <div className="flex h-screen bg-slate-50">
-          {/* Left Sidebar */}
-          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
+        <div className="flex min-h-dvh bg-slate-50">
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 hidden sm:flex flex-col transition-all duration-300 flex-shrink-0`}>
             <div className="p-4 border-b border-slate-200">
               <button
                 onClick={navigateToDashboard}
@@ -1886,7 +1859,7 @@ export default function App() {
           </div>
 
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+            <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 sm:py-4 flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
@@ -1900,6 +1873,15 @@ export default function App() {
                 </div>
               </div>
             </header>
+
+            <div className="sm:hidden bg-white border-b border-slate-200 px-4 py-2">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                <button onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'gradebook' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Gradebook</button>
+                <button onClick={navigateToSettings} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'settings' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Settings</button>
+                <button onClick={navigateToGrading} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'grading' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Grading</button>
+                <button onClick={navigateToAnalytics} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'analytics' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Analytics</button>
+              </div>
+            </div>
 
             <div className="flex-1 flex min-w-0 overflow-hidden">
               <div className="flex-1 bg-white overflow-auto">
@@ -1996,9 +1978,8 @@ export default function App() {
       )}
 
       {state.view === 'grading' && state.selectedCourse && (
-        <div className="flex h-screen bg-slate-50">
-          {/* Left Sidebar */}
-          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
+        <div className="flex min-h-dvh bg-slate-50">
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 hidden sm:flex flex-col transition-all duration-300 flex-shrink-0`}>
             <div className="p-4 border-b border-slate-200">
               <button
                 onClick={navigateToDashboard}
@@ -2069,7 +2050,7 @@ export default function App() {
           </div>
 
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+            <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 sm:py-4 flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
@@ -2083,6 +2064,15 @@ export default function App() {
                 </div>
               </div>
             </header>
+
+            <div className="sm:hidden bg-white border-b border-slate-200 px-4 py-2">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                <button onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'gradebook' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Gradebook</button>
+                <button onClick={navigateToSettings} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'settings' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Settings</button>
+                <button onClick={navigateToGrading} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'grading' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Grading</button>
+                <button onClick={navigateToAnalytics} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'analytics' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Analytics</button>
+              </div>
+            </div>
 
             <div className="flex-1 flex min-w-0 overflow-hidden">
               <div className="flex-1 bg-white overflow-auto">
@@ -2237,9 +2227,8 @@ export default function App() {
       )}
 
       {state.view === 'analytics' && state.selectedCourse && (
-        <div className="flex h-screen bg-slate-50">
-          {/* Left Sidebar */}
-          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 flex flex-col transition-all duration-300 flex-shrink-0`}>
+        <div className="flex min-h-dvh bg-slate-50">
+          <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-white border-r border-slate-200 hidden sm:flex flex-col transition-all duration-300 flex-shrink-0`}>
             <div className="p-4 border-b border-slate-200">
               <button
                 onClick={navigateToDashboard}
@@ -2309,10 +2298,8 @@ export default function App() {
             </button>
           </div>
 
-          {/* Main Content Area */}
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            {/* Top Bar */}
-            <header className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+            <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 sm:py-4 flex-shrink-0">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-2 text-sm text-slate-500 mb-1">
@@ -2327,7 +2314,16 @@ export default function App() {
               </div>
             </header>
 
-            <div className="flex-1 flex min-w-0 overflow-hidden">
+            <div className="sm:hidden bg-white border-b border-slate-200 px-4 py-2">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                <button onClick={() => setState(prev => ({ ...prev, view: 'gradebook' }))} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'gradebook' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Gradebook</button>
+                <button onClick={navigateToSettings} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'settings' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Settings</button>
+                <button onClick={navigateToGrading} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'grading' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Grading</button>
+                <button onClick={navigateToAnalytics} className={`px-3 py-2 rounded-lg text-sm whitespace-nowrap ${state.view === 'analytics' ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>Analytics</button>
+              </div>
+            </div>
+
+            <div className="flex-1 flex flex-col lg:flex-row min-w-0 overflow-hidden">
               <div className="flex-1 bg-white overflow-auto">
                 {actionError && (
                   <div className="px-6 py-3 bg-rose-50 border-b border-rose-200 text-rose-700 text-sm">
@@ -2406,8 +2402,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Right Sidebar - Bell Curve Adjustment */}
-              <div className="w-80 bg-white border-l border-slate-200 flex flex-col flex-shrink-0 overflow-hidden">
+              <div className="hidden lg:flex w-80 bg-white border-l border-slate-200 flex-col flex-shrink-0 overflow-hidden">
                 <div className="p-5 border-b border-slate-200 flex-shrink-0">
                   <div className="flex items-center gap-2 mb-3">
                     <TrendingUp className="w-5 h-5 text-slate-600 flex-shrink-0" />
@@ -2477,7 +2472,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Edit Course Modal */}
       {showEditCourseModal && editCourse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
@@ -2527,7 +2521,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Add Course Modal */}
       {showAddCourseModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
@@ -2572,7 +2565,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Add Column Modal */}
       {showAddColumnModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
@@ -2643,7 +2635,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Edit Column Modal */}
       {showEditColumnModal && editColumn && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
@@ -2719,7 +2710,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Add Student Modal */}
       {showAddStudentModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 overflow-hidden">
