@@ -12,6 +12,7 @@ import {
   ClipboardList,
   FileText,
   User,
+  Link2,
   LogOut,
   X,
   Loader2,
@@ -35,7 +36,7 @@ type ConfirmAction = {
 };
 
 type AppState = {
-  view: 'dashboard' | 'gradebook' | 'analytics' | 'settings' | 'grading' | 'login';
+  view: 'dashboard' | 'gradebook' | 'analytics' | 'settings' | 'grading' | 'shared' | 'login';
   selectedCourse: Course | null;
   courses: Course[];
   students: Student[];
@@ -91,16 +92,58 @@ const DEFAULT_ABSOLUTE_CUTOFFS: Record<AbsoluteLetterGrade, number> = {
   F: 0,
 };
 
+type SharedMarksheetCourse = {
+  id: string;
+  name: string;
+  description: string;
+  settings: any;
+};
+
+type SharedMarksheetStudent = {
+  id: string;
+  name: string;
+};
+
+type SharedMarksheetColumn = {
+  id: string;
+  course_id: string;
+  name: string;
+  category: GradeCategory;
+  max_marks: number;
+  order_index: number;
+};
+
+type SharedMarksheetGrade = {
+  student_id: string;
+  column_id: string;
+  score: number;
+};
+
+type SharedMarksheet = {
+  course: SharedMarksheetCourse;
+  students: SharedMarksheetStudent[];
+  columns: SharedMarksheetColumn[];
+  grades: SharedMarksheetGrade[];
+};
+
 export default function App() {
+  const [shareToken] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('share');
+    } catch {
+      return null;
+    }
+  });
+
   const [state, setState] = useState<AppState>({
-    view: 'login',
+    view: shareToken ? 'shared' : 'login',
     selectedCourse: null,
     courses: [],
     students: [],
     gradeColumns: [],
     grades: [],
     adjustedGrades: {},
-    loading: true,
+    loading: !shareToken,
     bellCurveEnabled: false,
     targetMean: 75,
     targetStdDev: 12,
@@ -211,6 +254,12 @@ export default function App() {
   const [isSignup, setIsSignup] = useState(false);
   const [authError, setAuthError] = useState('');
   const [newColumnMaxMarks, setNewColumnMaxMarks] = useState('20');
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+
+  const [sharedLoading, setSharedLoading] = useState(false);
+  const [sharedError, setSharedError] = useState('');
+  const [sharedMarksheet, setSharedMarksheet] = useState<SharedMarksheet | null>(null);
 
   const showToast = (message: string) => {
     setSuccessToast(message);
@@ -227,8 +276,32 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (shareToken) {
+      setState(prev => ({ ...prev, view: 'shared', loading: false, selectedCourse: null }));
+      return;
+    }
     checkAuth();
-  }, []);
+  }, [shareToken]);
+
+  useEffect(() => {
+    if (!shareToken) return;
+
+    const load = async () => {
+      setSharedError('');
+      setSharedLoading(true);
+      const { data, error } = await supabase.rpc('get_shared_marksheet', { p_share_token: shareToken });
+      setSharedLoading(false);
+
+      if (error) {
+        setSharedError(error.message);
+        return;
+      }
+
+      setSharedMarksheet(data as any);
+    };
+
+    load();
+  }, [shareToken]);
 
   useEffect(() => {
     if (!columnMenuOpenId) return;
@@ -993,6 +1066,75 @@ export default function App() {
     setState(prev => ({ ...prev, view: 'grading' }));
   };
 
+  const ensureShareToken = async (courseId: string): Promise<string> => {
+    const existingToken = state.selectedCourse?.share_token ?? state.courses.find(c => c.id === courseId)?.share_token;
+    if (existingToken) return existingToken;
+    const token = (globalThis.crypto && 'randomUUID' in globalThis.crypto)
+      ? (globalThis.crypto as any).randomUUID()
+      : Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+
+    const { error } = await supabase.from('courses').update({ share_token: token }).eq('id', courseId);
+    if (error) throw error;
+
+    setState(prev => ({
+      ...prev,
+      selectedCourse: prev.selectedCourse ? ({ ...prev.selectedCourse, share_token: token } as any) : prev.selectedCourse,
+      courses: prev.courses.map(c => (c.id === courseId ? ({ ...c, share_token: token } as any) : c)),
+    }));
+
+    return token;
+  };
+
+  const setCourseShareEnabled = async (courseId: string, enabled: boolean) => {
+    setActionError('');
+    setShareBusy(true);
+    try {
+      const token = enabled ? await ensureShareToken(courseId) : (state.selectedCourse?.share_token ?? null);
+      const { error } = await supabase
+        .from('courses')
+        .update({ share_enabled: enabled, share_token: token })
+        .eq('id', courseId);
+      if (error) throw error;
+
+      setState(prev => ({
+        ...prev,
+        selectedCourse: prev.selectedCourse ? ({ ...prev.selectedCourse, share_enabled: enabled, share_token: token } as any) : prev.selectedCourse,
+        courses: prev.courses.map(c => (c.id === courseId ? ({ ...c, share_enabled: enabled, share_token: token } as any) : c)),
+      }));
+      showToast(enabled ? 'Share link enabled' : 'Share link disabled');
+    } catch (e: any) {
+      setActionError(e?.message || 'Failed to update share settings.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const regenerateShareLink = async (courseId: string) => {
+    setActionError('');
+    setShareBusy(true);
+    try {
+      const token = (globalThis.crypto && 'randomUUID' in globalThis.crypto)
+        ? (globalThis.crypto as any).randomUUID()
+        : Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      const { error } = await supabase
+        .from('courses')
+        .update({ share_enabled: true, share_token: token })
+        .eq('id', courseId);
+      if (error) throw error;
+
+      setState(prev => ({
+        ...prev,
+        selectedCourse: prev.selectedCourse ? ({ ...prev.selectedCourse, share_enabled: true, share_token: token } as any) : prev.selectedCourse,
+        courses: prev.courses.map(c => (c.id === courseId ? ({ ...c, share_enabled: true, share_token: token } as any) : c)),
+      }));
+      showToast('New share link generated');
+    } catch (e: any) {
+      setActionError(e?.message || 'Failed to regenerate link.');
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
   const getGradeForCell = (studentId: string, columnId: string): number => {
     const grade = state.grades.find(g => g.student_id === studentId && g.column_id === columnId);
     return grade?.score ?? 0;
@@ -1077,6 +1219,212 @@ export default function App() {
   const getLetterGrade = useCallback((studentId: string, score: number): AbsoluteLetterGrade | RelativeLetterGrade => {
     return gradingMode === 'relative' ? getRelativeLetterGrade(studentId) : getAbsoluteLetterGrade(score);
   }, [gradingMode, getAbsoluteLetterGrade, getRelativeLetterGrade]);
+
+  const sharedComputed = useMemo(() => {
+    if (!sharedMarksheet) return null;
+
+    const columns = (sharedMarksheet.columns || []).slice().sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
+    const gradesByKey = new Map<string, number>();
+    (sharedMarksheet.grades || []).forEach(g => {
+      gradesByKey.set(`${g.student_id}-${g.column_id}`, Number(g.score) || 0);
+    });
+
+    const settings = sharedMarksheet.course?.settings ?? {};
+    const weights = settings.categoryWeights ?? {
+      Assignment: 20,
+      Quiz: 20,
+      Project: 20,
+      Mid: 10,
+      Final: 10,
+      Attendance: 10,
+      'Class Activity': 10,
+    };
+
+    const mode: GradingMode = (settings.grading?.mode === 'relative' || settings.grading?.mode === 'absolute')
+      ? settings.grading.mode
+      : 'absolute';
+
+    const cutoffs: Record<AbsoluteLetterGrade, number> = {
+      ...DEFAULT_ABSOLUTE_CUTOFFS,
+      ...(settings.grading?.absoluteCutoffs ?? {}),
+    };
+
+    const getScore = (studentId: string, columnId: string) => gradesByKey.get(`${studentId}-${columnId}`) ?? 0;
+
+    const calculateCategoryAverage = (studentId: string, category: GradeCategory) => {
+      const categoryColumns = columns.filter(c => c.category === category);
+      if (categoryColumns.length === 0) return 0;
+      let totalPoints = 0;
+      let totalMaxPoints = 0;
+      categoryColumns.forEach(c => {
+        totalPoints += getScore(studentId, c.id);
+        totalMaxPoints += Number(c.max_marks) || 0;
+      });
+      if (totalMaxPoints === 0) return 0;
+      return (totalPoints / totalMaxPoints) * 100;
+    };
+
+    const calculateTotal = (studentId: string) => {
+      return Math.round(
+        ALL_GRADE_CATEGORIES.reduce((total, category) => {
+          const w = Number(weights?.[category]) || 0;
+          const avg = calculateCategoryAverage(studentId, category);
+          return total + (avg * w) / 100;
+        }, 0)
+      );
+    };
+
+    const totals = (sharedMarksheet.students || []).map(s => calculateTotal(s.id));
+    const mean = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : 0;
+    const variance = totals.length ? totals.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / totals.length : 0;
+    const stdDev = Math.sqrt(variance);
+
+    const getAbsolute = (score: number): AbsoluteLetterGrade => {
+      const normalized = Math.max(0, Math.min(100, Math.round(score)));
+      for (const grade of ABSOLUTE_GRADE_ORDER) {
+        if (normalized >= (Number(cutoffs[grade]) || 0)) return grade;
+      }
+      return 'F';
+    };
+
+    const getRelative = (score: number): RelativeLetterGrade => {
+      const normalized = Math.max(0, Math.min(100, Math.round(score)));
+      if (!Number.isFinite(stdDev) || stdDev <= 0) {
+        if (normalized >= 93) return 'A';
+        if (normalized >= 90) return 'A-';
+        if (normalized >= 87) return 'B+';
+        if (normalized >= 83) return 'B';
+        if (normalized >= 80) return 'B-';
+        if (normalized >= 77) return 'C+';
+        if (normalized >= 73) return 'C';
+        if (normalized >= 70) return 'C-';
+        return 'F';
+      }
+      const z = (normalized - mean) / stdDev;
+      if (z >= 1.5) return 'A';
+      if (z >= 1.0) return 'A-';
+      if (z >= 0.5) return 'B+';
+      if (z >= 0.0) return 'B';
+      if (z >= -0.5) return 'B-';
+      if (z >= -1.0) return 'C+';
+      if (z >= -1.5) return 'C';
+      if (z >= -2.0) return 'C-';
+      return 'F';
+    };
+
+    const getLetter = (score: number) => (mode === 'relative' ? getRelative(score) : getAbsolute(score));
+
+    return {
+      columns,
+      mode,
+      getScore,
+      calculateTotal,
+      getLetter,
+    };
+  }, [sharedMarksheet]);
+
+  if (state.view === 'shared') {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <header className="bg-white border-b border-slate-200 px-6 py-5">
+          <div className="max-w-6xl mx-auto">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-sm text-slate-500">Shared Marksheet</div>
+                <h1 className="text-xl font-semibold text-slate-900">
+                  {sharedMarksheet?.course?.name || 'Gradebook'}
+                </h1>
+                <p className="text-sm text-slate-600">Read-only view. Editing is disabled.</p>
+              </div>
+              <div className="text-xs text-slate-500">
+                {sharedComputed?.mode === 'relative' ? 'Relative grading' : 'Absolute grading'}
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-6xl mx-auto p-6">
+          {sharedError && (
+            <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 text-sm rounded-lg">
+              {sharedError}
+            </div>
+          )}
+
+          {sharedLoading ? (
+            <div className="flex items-center justify-center py-16">
+              <Loader2 className="w-7 h-7 text-slate-600 animate-spin" />
+            </div>
+          ) : !sharedMarksheet || !sharedComputed ? (
+            <div className="p-6 bg-white border border-slate-200 rounded-xl text-slate-600">
+              Marksheet not available.
+            </div>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-auto">
+                <div className="min-w-max">
+                  <div
+                    className="sticky top-0 z-10 bg-slate-100 border-b border-slate-200"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: `minmax(13rem, 1.35fr) ${sharedComputed.columns.map(() => 'minmax(7rem, 1fr)').join(' ')} minmax(10rem, 0.95fr) minmax(8rem, 0.85fr)`,
+                    }}
+                  >
+                    <div className="px-4 py-3 border-r border-slate-200 font-semibold text-slate-700 bg-slate-200 sticky left-0 z-20">
+                      Student Name
+                    </div>
+                    {sharedComputed.columns.map(col => (
+                      <div key={col.id} className="px-3 py-3 border-r border-slate-200 text-sm text-slate-700 text-center whitespace-nowrap">
+                        <div className="font-medium text-slate-900 truncate">{col.name}</div>
+                        <div className="text-xs text-slate-500">Max: {col.max_marks}</div>
+                      </div>
+                    ))}
+                    <div className="px-3 py-3 border-r border-slate-200 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
+                      Total (100)
+                    </div>
+                    <div className="px-3 py-3 font-semibold text-slate-600 bg-slate-200 text-center whitespace-nowrap text-sm">
+                      Grade
+                    </div>
+                  </div>
+
+                  {(sharedMarksheet.students || []).map(student => {
+                    const total = sharedComputed.calculateTotal(student.id);
+                    const letter = sharedComputed.getLetter(total);
+                    return (
+                      <div
+                        key={student.id}
+                        className="border-b border-slate-200 hover:bg-slate-50 transition-colors"
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: `minmax(13rem, 1.35fr) ${sharedComputed.columns.map(() => 'minmax(7rem, 1fr)').join(' ')} minmax(10rem, 0.95fr) minmax(8rem, 0.85fr)`,
+                        }}
+                      >
+                        <div className="px-4 py-3 border-r border-slate-200 text-sm sticky left-0 z-10 bg-white">
+                          <span className="font-medium text-slate-900 truncate">{student.name}</span>
+                        </div>
+                        {sharedComputed.columns.map(col => (
+                          <div key={col.id} className="border-r border-slate-200 flex items-center justify-center min-h-[50px] px-2 py-1 text-sm">
+                            <span className="text-slate-900 font-medium text-sm">
+                              {sharedComputed.getScore(student.id, col.id)}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="border-r border-slate-200 flex items-center justify-center min-h-[50px] px-2 py-1 text-sm">
+                          <span className="font-semibold text-slate-700 text-sm">{total}</span>
+                        </div>
+                        <div className="flex items-center justify-center bg-slate-50 min-h-[50px] px-2 py-1">
+                          <span className="font-semibold text-slate-700 text-sm">{letter}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
 
   if (state.loading && state.view === 'login') {
     return (
@@ -1510,6 +1858,14 @@ export default function App() {
 
                   <div className="hidden sm:flex items-center gap-2">
                     <button
+                      onClick={() => setShowShareModal(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
+                      title="Share marksheet link"
+                    >
+                      <Link2 className="w-4 h-4" />
+                      Share
+                    </button>
+                    <button
                       onClick={() => setShowAddStudentModal(true)}
                       className="inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors font-medium text-sm whitespace-nowrap"
                     >
@@ -1526,6 +1882,13 @@ export default function App() {
                   </div>
 
                   <div className="flex sm:hidden items-center gap-2">
+                    <button
+                      onClick={() => setShowShareModal(true)}
+                      title="Share marksheet"
+                      className="p-2 rounded-md bg-white border border-slate-200"
+                    >
+                      <Link2 className="w-4 h-4 text-slate-700" />
+                    </button>
                     <button
                       onClick={() => setShowAddStudentModal(true)}
                       title="Add student"
@@ -2474,6 +2837,92 @@ export default function App() {
                       Apply Curve
                     </button>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showShareModal && state.selectedCourse && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+              <h2 className="text-lg font-semibold text-slate-900">Share Marksheet</h2>
+              <button
+                onClick={() => setShowShareModal(false)}
+                className="text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-medium text-slate-900">Public link</div>
+                  <div className="text-sm text-slate-600">Anyone with the link can view marks (read-only).</div>
+                </div>
+                <button
+                  onClick={() => setCourseShareEnabled(state.selectedCourse!.id, !(state.selectedCourse!.share_enabled ?? false))}
+                  disabled={shareBusy}
+                  className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${
+                    (state.selectedCourse.share_enabled ?? false) ? 'bg-emerald-500' : 'bg-slate-300'
+                  } ${shareBusy ? 'opacity-60' : ''}`}
+                  title={(state.selectedCourse.share_enabled ?? false) ? 'Disable sharing' : 'Enable sharing'}
+                >
+                  <span
+                    className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                      (state.selectedCourse.share_enabled ?? false) ? 'translate-x-5' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs uppercase tracking-wide text-slate-500 mb-1.5">Share Link</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={
+                      state.selectedCourse.share_token
+                        ? `${window.location.origin}/?share=${state.selectedCourse.share_token}`
+                        : ''
+                    }
+                    placeholder="Enable sharing to generate a link"
+                    className="flex-1 px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 text-sm"
+                  />
+                  <button
+                    onClick={async () => {
+                      const token = state.selectedCourse?.share_token;
+                      const enabled = state.selectedCourse?.share_enabled;
+                      if (!token || !enabled) return;
+                      try {
+                        await navigator.clipboard.writeText(`${window.location.origin}/?share=${token}`);
+                        showToast('Link copied');
+                      } catch {
+                        showToast('Copy failed');
+                      }
+                    }}
+                    disabled={shareBusy || !(state.selectedCourse.share_enabled ?? false) || !state.selectedCourse.share_token}
+                    className="px-3 py-2 bg-slate-900 text-white rounded-lg text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  onClick={() => regenerateShareLink(state.selectedCourse!.id)}
+                  disabled={shareBusy}
+                  className="px-3 py-2 border border-slate-200 rounded-lg text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Regenerate link
+                </button>
+                <div className="text-xs text-slate-500">
+                  Tip: disable sharing anytime to revoke access.
                 </div>
               </div>
             </div>

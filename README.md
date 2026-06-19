@@ -31,6 +31,10 @@ This file contains only `DDL`, `DML`, and `JOIN` details. `RLS` policy details a
 | [src/App.tsx](src/App.tsx#L945-L949) | `DELETE` | `students` | Deletes a student and its related grades. |
 | [src/App.tsx](src/App.tsx#L1971) | `UPDATE` | `courses` | Saves grading settings into the course `settings` JSONB column. |
 | [src/App.tsx](src/App.tsx#L2210) | `UPDATE` | `courses` | Saves grading settings from the grading page. |
+| [src/App.tsx](src/App.tsx#L292) | `RPC` | `get_shared_marksheet()` | Loads a read-only shared marksheet by share token. |
+| [src/App.tsx](src/App.tsx#L1076) | `UPDATE` | `courses` | Creates a `share_token` for a course (if missing). |
+| [src/App.tsx](src/App.tsx#L1095) | `UPDATE` | `courses` | Enables/disables the public share link. |
+| [src/App.tsx](src/App.tsx#L1121) | `UPDATE` | `courses` | Regenerates the public share link token. |
 
 ### DDL (Migrations)
 
@@ -40,6 +44,7 @@ This file contains only `DDL`, `DML`, and `JOIN` details. `RLS` policy details a
 | [supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql](supabase/migrations/20260526061841_001_teacher_gradebook_schema.sql#L276-L280) | `CREATE INDEX` | `students`, `grade_columns`, `grades`, `courses` | Adds performance indexes for foreign-key columns. |
 | [supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql](supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql#L5-L6) | `ALTER TABLE` | `grade_columns` | Expands the category check to include `Mid` and `Final`. |
 | [supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql](supabase/migrations/20260527000000_002_allow_mid_final_and_add_course_settings.sql#L10) | `ALTER TABLE` | `courses` | Adds the `settings` JSONB column. |
+| [supabase/migrations/20260619000000_003_shareable_marksheet.sql](supabase/migrations/20260619000000_003_shareable_marksheet.sql#L1) | `ALTER TABLE`, `FUNCTION` | `courses`, `get_shared_marksheet()` | Adds share fields and a public RPC for read-only marksheet access. |
 
 ### Joins
 

@@ -16,6 +16,8 @@ export type Course = {
   user_id: string;
   created_at: string;
   settings?: Record<string, any> | null;
+  share_enabled?: boolean | null;
+  share_token?: string | null;
 };
 
 export type Student = {
